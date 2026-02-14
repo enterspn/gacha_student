@@ -1,0 +1,40 @@
+========================================
+ สร้าง Firestore Index ด้วยมือ (ไม่ใช้ CLI)
+========================================
+
+เมื่อแอปขึ้น "The query requires an index" ทำแบบนี้ได้เลย ไม่ต้องรัน batch หรือ Firebase CLI
+
+ขั้นตอน
+--------
+1. เปิดเบราว์เซอร์ไปที่ Firebase Console
+   https://console.firebase.google.com
+
+2. เลือกโปรเจกต์ของคุณ (เช่น gacha-school)
+
+3. ไปที่เมนูซ้าย: Firestore Database
+
+4. กดแท็บ "Indexes" (ดัชนี)
+
+5. กดปุ่ม "Create index" / "สร้างดัชนี"
+
+6. ตั้งค่าดังนี้:
+   - Collection ID: banners
+   - ฟิลด์ที่ 1: active — Ascending
+   - ฟิลด์ที่ 2: กด "Add field" แล้วใส่ชื่อฟิลด์
+     วิธีปลอดภัย: เปิดไฟล์ "copy-paste-sortOrder.txt" ในโฟลเดอร์นี้
+     แล้วกด Ctrl+A ลากเลือกแค่คำว่า sortOrder (ไม่มีช่องว่าง) แล้ว Ctrl+C
+     กลับไปที่ฟอร์ม Firebase วางในช่อง Field path (Ctrl+V)
+     Order: Ascending
+
+   ถ้ายังขึ้น "Invalid property path": ลบทุกอย่างในช่อง Field path ให้ว่าง แล้วพิมพ์ sortOrder เองทีละตัว (s-o-r-t-O-r) ไม่มีช่องว่างหน้าหลัง
+
+7. กด "Create" / "สร้าง"
+
+8. รอ 1–2 นาที ให้สถานะเป็น "Enabled" (สีเขียว)
+
+9. กลับไปแอป แล้วกดรีเฟรช (F5) หน้าแรกจะโหลดได้โดยไม่ขึ้น error
+
+ทางลัด
+--------
+ถ้าแอปแสดงข้อความ error พร้อมลิงก์ (ขึ้นว่า "You can create it here: https://...") 
+ให้กดลิงก์นั้นเลย จะเปิดหน้า Console มาที่ฟอร์มสร้าง index พร้อมค่าที่ต้องใช้แล้ว แค่กดสร้างแล้วรอ

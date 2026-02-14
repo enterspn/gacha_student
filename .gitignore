@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Environment (มีรหัส Firebase / ไม่ให้ข้อมูล config ขึ้น GitHub)
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+
+# ข้อมูลผู้ใช้/นักเรียน (export, ไฟล์นำเข้า, ข้อมูลจริง)
+data/
+private/
+export/
+*-students*.json
+*-students*.csv
+*students-export*
+*user-data*
+*users*.json
+*users*.csv
+
+# Build
+dist/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editor / IDE / Agent
+.vscode/
+.idea/
+.agent/
+.claude/

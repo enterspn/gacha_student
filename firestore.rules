@@ -1,0 +1,75 @@
+// ต้อง deploy กฎนี้ไปที่ Firebase: firebase deploy --only firestore:rules
+// ถ้าไม่ deploy จะขึ้น "Missing or insufficient permissions" ตอนแอปอ่าน Firestore
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // อนุญาตให้อ่าน/เขียน students (สำหรับล็อกอินและสร้างบัญชีใหม่)
+    match /students/{studentId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if true;
+      allow delete: if false;
+    }
+    // อนุญาตให้อ่าน characters (สำหรับ Gacha และ Inventory)
+    match /characters/{charId} {
+      allow read: if true;
+      allow write: if false;
+    }
+    // อนุญาตให้อ่าน/เขียน banners (สำหรับ Banner System)
+    match /banners/{bannerId} {
+      allow read: if true;
+      allow write: if true;
+    }
+    // อนุญาตให้อ่าน teachers (อ้างอิง)
+    match /teachers/{teacherId} {
+      allow read: if true;
+      allow write: if true;
+    }
+    // NEW: Achievements collection - read-only for students, write for teachers
+    match /achievements/{achievementId} {
+      allow read: if true;
+      allow write: if false; // Teachers manage via seed scripts
+    }
+    // NEW: Quests collection - read-only for students, write for teachers
+    match /quests/{questId} {
+      allow read: if true;
+      allow write: if false; // Teachers manage via seed scripts
+    }
+    // NEW: Login rewards collection (optional)
+    match /login_rewards/{rewardId} {
+      allow read: if true;
+      allow write: if false; // Teachers manage via seed scripts
+    }
+    // Phase 5: Trading system
+    match /trades/{tradeId} {
+      allow read: if true;
+      allow write: if true; // Demo purposes
+    }
+    // Phase 5: Shop items
+    match /shop_items/{itemId} {
+      allow read: if true;
+      allow write: if false; // Teachers manage via seed scripts
+    }
+    // Phase 5: Rewards
+    match /rewards/{rewardId} {
+      allow read: if true;
+      allow write: if false; // Teachers manage via seed scripts
+    }
+    // Phase 5: Redemptions
+    match /redemptions/{redemptionId} {
+      allow read: if true;
+      allow write: if true; // Demo purposes
+    }
+    // Album, Activity, Points, Behavior, Quiz (ครู/ระบบ)
+    match /album_sets/{id} { allow read: if true; allow write: if true; }
+    match /student_set_progress/{id} { allow read, write: if true; }
+    match /recent_activity/{id} { allow read, write: if true; }
+    match /point_templates/{id} { allow read, write: if true; }
+    match /point_transactions/{id} { allow read, write: if true; }
+    match /behavior_categories/{id} { allow read, write: if true; }
+    match /behavior_logs/{id} { allow read, write: if true; }
+    match /quiz_questions/{id} { allow read: if true; allow write: if true; }
+    match /daily_games/{id} { allow read, write: if true; }
+    match /leaderboard_caches/{id} { allow read, write: if true; }
+  }
+}

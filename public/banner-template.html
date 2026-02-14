@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Banner Template — Classroom Legends</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, sans-serif;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      padding: 24px;
+      margin: 0;
+    }
+    h1 { font-size: 1.25rem; margin-bottom: 8px; }
+    p { font-size: 0.875rem; color: #888; margin: 0 0 24px; }
+    .canvas-wrap {
+      display: inline-block;
+      padding: 2px;
+      background: #00f3ff;
+      border-radius: 8px;
+      box-shadow: 0 0 20px rgba(0,243,255,0.3);
+    }
+    .canvas {
+      width: 400px;
+      height: 280px;
+      background: #0f0f1a;
+      border-radius: 6px;
+      position: relative;
+      overflow: hidden;
+    }
+    /* Safe zone: 24px inset */
+    .safe {
+      position: absolute;
+      inset: 24px;
+      border: 1px dashed rgba(0, 243, 255, 0.6);
+      border-radius: 4px;
+      pointer-events: none;
+    }
+    /* Bottom overlay zone (≈80px) — ข้อความแบนเนอร์จะทับบริเวณนี้ */
+    .bottom-zone {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 80px;
+      background: linear-gradient(transparent, rgba(0,0,0,0.7));
+      border-top: 1px dashed rgba(255,100,100,0.5);
+      pointer-events: none;
+    }
+    .label {
+      position: absolute;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+    .label.safe { top: 28px; left: 28px; color: #00f3ff; }
+    .label.bottom { bottom: 84px; right: 28px; color: #ff6464; }
+    .size-badge {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.8);
+      color: #00f3ff;
+      font-family: ui-monospace, monospace;
+      font-size: 14px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid rgba(0,243,255,0.4);
+    }
+    .note { margin-top: 16px; font-size: 12px; color: #666; max-width: 400px; }
+  </style>
+</head>
+<body>
+  <h1>Template แบนเนอร์ — ขนาดที่ใช้ในแอป</h1>
+  <p>ความกว้าง 400 × ความสูง 280 px (สำหรับ 1x). แนะนำออกแบบ 800×560 แล้ว scale ลง.</p>
+
+  <div class="canvas-wrap">
+    <div class="canvas" id="canvas">
+      <div class="safe">
+        <span class="label safe">Safe zone (เนื้อหาสำคัญอยู่ภายใน)</span>
+      </div>
+      <div class="bottom-zone">
+        <span class="label bottom">พื้นที่ overlay (ชื่อแบนเนอร์)</span>
+      </div>
+      <div class="size-badge">400 × 280 px</div>
+    </div>
+  </div>
+
+  <p class="note">
+    ลากรูปมาวางในกรอบเพื่อทดสอบ (หรือเปิดไฟล์นี้แล้วใช้ขนาดนี้ใน Canva/Photoshop). 
+    รูปจะถูก crop แบบ cover — วางจุดสนใจไว้กลางภาพจะปลอดภัยที่สุด.
+  </p>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    canvas.addEventListener('dragover', e => { e.preventDefault(); canvas.classList.add('over'); });
+    canvas.addEventListener('dragleave', () => canvas.classList.remove('over'));
+    canvas.addEventListener('drop', e => {
+      e.preventDefault();
+      canvas.classList.remove('over');
+      const file = e.dataTransfer.files[0];
+      if (!file || !file.type.startsWith('image/')) return;
+      const url = URL.createObjectURL(file);
+      const img = document.createElement('img');
+      img.src = url;
+      img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;';
+      canvas.querySelector('.size-badge').style.display = 'none';
+      canvas.appendChild(img);
+    });
+  </script>
+</body>
+</html>

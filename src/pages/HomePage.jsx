@@ -1,0 +1,266 @@
+import { useState, useEffect } from 'react'
+import { motion } from 'framer-motion'
+import { useNavigate } from 'react-router-dom'
+import Navbar from '../components/layout/Navbar'
+import CyberpunkLayout from '../components/layout/CyberpunkLayout'
+import BannerCard from '../components/banner/BannerCard'
+import { CyberCard, CyberButton } from '../components/ui/CyberComponents'
+import { getActiveBanners, getDailyGameStatus } from '../firebase/services'
+import { useAuth } from '../contexts/AuthContext'
+import { Gamepad2, Brain, Sparkles } from 'lucide-react'
+
+export default function HomePage() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const [banners, setBanners] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  const [gameStatus, setGameStatus] = useState({})
+
+  useEffect(() => {
+    setLoading(true)
+    setError(null)
+
+    Promise.all([
+      getActiveBanners(),
+      user?.id ? getDailyGameStatus(user.id) : Promise.resolve({})
+    ])
+      .then(([bannersData, gamesData]) => {
+        setBanners(bannersData)
+        setGameStatus(gamesData)
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [user?.id])
+
+  const limitedBanners = banners.filter((b) => b.type === 'limited')
+  const standardBanners = banners.filter((b) => b.type !== 'limited')
+
+  return (
+    <CyberpunkLayout>
+      <Navbar />
+      <main className="pt-16 md:pt-24 pb-24 md:pb-12 px-3 sm:px-4 max-w-6xl mx-auto w-full flex-1">
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="text-center mb-8 md:mb-16"
+        >
+          <h1
+            className="text-3xl sm:text-4xl md:text-6xl lg:text-7xl font-display font-bold text-white mb-3 md:mb-4 tracking-tighter glitch"
+            data-text="เลือกตู้กาชา"
+          >
+            เลือกตู้กาชา
+          </h1>
+          <p className="text-neon-blue font-mono text-xs sm:text-sm tracking-widest uppercase px-2">
+            // เฉพาะผู้ที่มีสิทธิ์เข้าถึง // ใช้แต้มดาวเพื่อสุ่มตัวละคร
+          </p>
+        </motion.div>
+
+        {/* Loading state */}
+        {loading && (
+          <div className="grid gap-4 sm:gap-6 md:gap-8 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-[280px] bg-cyber-dark/60 border border-white/5 rounded animate-pulse"
+              >
+                <div className="p-6 flex flex-col justify-between h-full">
+                  <div className="w-16 h-16 bg-white/5 rounded" />
+                  <div>
+                    <div className="h-8 w-40 bg-white/5 rounded mb-2" />
+                    <div className="h-4 w-56 bg-white/5 rounded" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Error state */}
+        {error && !loading && (
+          <div className="text-center py-16">
+            <p className="font-mono text-red-500 text-sm mb-4">ข้อผิดพลาด: {error}</p>
+            {(error.includes('permission') || error.includes('Permission')) && (
+              <p className="font-mono text-white/60 text-xs max-w-md mx-auto mb-4">
+                หมายเหตุ: ต้อง deploy กฎ Firestore จากไฟล์ firestore.rules ไปที่ Firebase (Firebase Console → Firestore → กฎ → วางกฎจากไฟล์ แล้วกดเผยแพร่ หรือรัน firebase deploy --only firestore:rules)
+              </p>
+            )}
+            <button
+              onClick={() => window.location.reload()}
+              className="font-mono text-neon-blue text-xs border border-neon-blue/30 px-4 py-2 hover:bg-neon-blue/10 transition-colors"
+            >
+              ลองใหม่อีกครั้ง
+            </button>
+          </div>
+        )}
+
+        {/* No banners */}
+        {!loading && !error && banners.length === 0 && (
+          <div className="text-center py-16">
+            <p className="font-mono text-white/30 text-sm">ไม่พบตู้กาชาที่เปิดใช้งานในขณะนี้</p>
+            <p className="font-mono text-white/15 text-xs mt-2">
+              // ติดต่อครูผู้สอนเพื่อเปิดใช้งานตู้กาชา
+            </p>
+          </div>
+        )}
+
+        {/* Daily Games Section */}
+        {!loading && Object.keys(gameStatus).length > 0 && (
+          <section className="mb-12">
+            <motion.div
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="flex items-center gap-3 mb-6"
+            >
+              <div className="w-1 h-6 bg-neon-pink rounded-full shadow-[0_0_8px_rgba(255,0,255,0.6)]" />
+              <h2 className="font-mono text-sm text-neon-pink uppercase tracking-[0.3em]">
+                มินิเกมรายวัน
+              </h2>
+              <div className="flex-1 h-px bg-gradient-to-r from-neon-pink/30 to-transparent" />
+            </motion.div>
+
+            <div className="grid gap-4 sm:gap-6 grid-cols-1 sm:grid-cols-2 md:grid-cols-3">
+              {/* Spin Wheel */}
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1 }}
+              >
+                <CyberCard className="h-full hover:border-neon-blue/50 transition-all group cursor-pointer">
+                  <div className="p-6 text-center">
+                    <Gamepad2 className={`w-12 h-12 mx-auto mb-4 ${gameStatus.spinWheel?.played ? 'text-white/30' : 'text-neon-blue'}`} />
+                    <h3 className="text-xl font-display font-bold text-white mb-2 uppercase">
+                      วงล้อเสี่ยงโชค
+                    </h3>
+                    <p className="text-white/60 font-mono text-xs mb-4">
+                      10-100 แต้ม หรือ 20 ✨
+                    </p>
+                    {gameStatus.spinWheel?.played ? (
+                      <div className="text-green-400 font-mono text-sm">✓ เล่นแล้ววันนี้</div>
+                    ) : (
+                      <CyberButton
+                        onClick={() => navigate('/games')}
+                        variant="primary"
+                        className="w-full justify-center text-sm"
+                      >
+                        เล่นเลย
+                      </CyberButton>
+                    )}
+                  </div>
+                </CyberCard>
+              </motion.div>
+
+              {/* Quiz Challenge */}
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.2 }}
+              >
+                <CyberCard className="h-full hover:border-neon-green/50 transition-all group cursor-pointer">
+                  <div className="p-6 text-center">
+                    <Brain className={`w-12 h-12 mx-auto mb-4 ${gameStatus.quiz?.played ? 'text-white/30' : 'text-neon-green'}`} />
+                    <h3 className="text-xl font-display font-bold text-white mb-2 uppercase">
+                      ควิซท้าทาย
+                    </h3>
+                    <p className="text-white/60 font-mono text-xs mb-4">
+                      สูงสุด 150 แต้ม
+                    </p>
+                    {gameStatus.quiz?.played ? (
+                      <div className="text-green-400 font-mono text-sm">✓ เล่นแล้ววันนี้</div>
+                    ) : (
+                      <CyberButton
+                        onClick={() => navigate('/games')}
+                        variant="primary"
+                        className="w-full justify-center text-sm"
+                      >
+                        เล่นเลย
+                      </CyberButton>
+                    )}
+                  </div>
+                </CyberCard>
+              </motion.div>
+
+              {/* Scratch Card */}
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.3 }}
+              >
+                <CyberCard className="h-full hover:border-neon-pink/50 transition-all group cursor-pointer">
+                  <div className="p-6 text-center">
+                    <Sparkles className={`w-12 h-12 mx-auto mb-4 ${gameStatus.scratchCard?.played ? 'text-white/30' : 'text-neon-pink'}`} />
+                    <h3 className="text-xl font-display font-bold text-white mb-2 uppercase">
+                      บัตรขูดลุ้นโชค
+                    </h3>
+                    <p className="text-white/60 font-mono text-xs mb-4">
+                      10-100 แต้ม
+                    </p>
+                    {gameStatus.scratchCard?.played ? (
+                      <div className="text-green-400 font-mono text-sm">✓ เล่นแล้ววันนี้</div>
+                    ) : (
+                      <CyberButton
+                        onClick={() => navigate('/games')}
+                        variant="secondary"
+                        className="w-full justify-center text-sm"
+                      >
+                        เล่นเลย
+                      </CyberButton>
+                    )}
+                  </div>
+                </CyberCard>
+              </motion.div>
+            </div>
+          </section>
+        )}
+
+        {/* Limited Banners Section */}
+        {!loading && limitedBanners.length > 0 && (
+          <section className="mb-12">
+            <motion.div
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="flex items-center gap-3 mb-6"
+            >
+              <div className="w-1 h-6 bg-red-500 rounded-full shadow-[0_0_8px_rgba(239,68,68,0.6)]" />
+              <h2 className="font-mono text-sm text-red-400 uppercase tracking-[0.3em]">
+                ตู้กาชาจำกัดเวลา
+              </h2>
+              <div className="flex-1 h-px bg-gradient-to-r from-red-500/30 to-transparent" />
+            </motion.div>
+
+            <div className="grid gap-4 sm:gap-6 md:gap-8 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+              {limitedBanners.map((banner, i) => (
+                <BannerCard key={banner.id} banner={banner} index={i} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Standard Banners Section */}
+        {!loading && standardBanners.length > 0 && (
+          <section>
+            {limitedBanners.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                className="flex items-center gap-3 mb-6"
+              >
+                <div className="w-1 h-6 bg-neon-blue rounded-full shadow-[0_0_8px_rgba(0,243,255,0.6)]" />
+                <h2 className="font-mono text-sm text-neon-blue uppercase tracking-[0.3em]">
+                  ตู้กาชาปกติ
+                </h2>
+                <div className="flex-1 h-px bg-gradient-to-r from-neon-blue/30 to-transparent" />
+              </motion.div>
+            )}
+
+            <div className="grid gap-4 sm:gap-6 md:gap-8 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+              {standardBanners.map((banner, i) => (
+                <BannerCard key={banner.id} banner={banner} index={i} />
+              ))}
+            </div>
+          </section>
+        )}
+      </main>
+    </CyberpunkLayout>
+  )
+}

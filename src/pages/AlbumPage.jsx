@@ -1,0 +1,374 @@
+import { useState, useEffect, useMemo, useCallback } from 'react'
+import { motion } from 'framer-motion'
+import Navbar from '../components/layout/Navbar'
+import CyberpunkLayout from '../components/layout/CyberpunkLayout'
+import AlbumGrid from '../components/album/AlbumGrid'
+import AlbumFilters from '../components/album/AlbumFilters'
+import SetBonusCard from '../components/album/SetBonusCard'
+import { useAuth } from '../contexts/AuthContext'
+import { getAlbumData, getSetBonuses } from '../firebase/services'
+import { Loader2, Trophy, Sparkles } from 'lucide-react'
+
+export default function AlbumPage() {
+  const { user } = useAuth()
+  const [loading, setLoading] = useState(true)
+  const [albumData, setAlbumData] = useState(null)
+  const [setBonuses, setSetBonuses] = useState([])
+
+  // Filter state
+  const [view, setView] = useState('theme')
+  const [filters, setFilters] = useState({ theme: 'all', rarity: 'all' })
+  const [searchQuery, setSearchQuery] = useState('')
+  const [showWishlistOnly, setShowWishlistOnly] = useState(false)
+  const [selectedCharacter, setSelectedCharacter] = useState(null)
+
+  const loadData = useCallback(async () => {
+    if (!user?.id) return
+
+    setLoading(true)
+    try {
+      const [album, sets] = await Promise.all([
+        getAlbumData(user.id, view),
+        getSetBonuses(),
+      ])
+      setAlbumData(album)
+      setSetBonuses(sets)
+    } catch (error) {
+      console.error('Error loading album:', error)
+    } finally {
+      setLoading(false)
+    }
+  }, [user?.id, view])
+
+  useEffect(() => {
+    loadData()
+  }, [loadData])
+
+  // Filter characters based on current filters
+  const filteredCharacters = useMemo(() => {
+    if (!albumData?.characters) return []
+
+    return albumData.characters.filter((char) => {
+      // Search filter
+      if (searchQuery) {
+        const query = searchQuery.toLowerCase()
+        if (!char.name?.toLowerCase().includes(query)) {
+          return false
+        }
+      }
+
+      // Theme filter
+      if (filters.theme !== 'all' && char.theme !== filters.theme) {
+        return false
+      }
+
+      // Rarity filter
+      if (filters.rarity !== 'all' && char.rarity !== parseInt(filters.rarity)) {
+        return false
+      }
+
+      // Wishlist filter
+      if (showWishlistOnly && !char.inWishlist) {
+        return false
+      }
+
+      return true
+    })
+  }, [albumData?.characters, searchQuery, filters, showWishlistOnly])
+
+  // Group characters by theme for theme view
+  const charactersByTheme = useMemo(() => {
+    if (view !== 'theme') return null
+
+    const groups = { football: [], anime: [], famous: [] }
+    filteredCharacters.forEach((char) => {
+      if (groups[char.theme]) {
+        groups[char.theme].push(char)
+      }
+    })
+    return groups
+  }, [filteredCharacters, view])
+
+  // Group characters by rarity for rarity view
+  const charactersByRarity = useMemo(() => {
+    if (view !== 'rarity') return null
+
+    const groups = { 5: [], 4: [], 3: [] }
+    filteredCharacters.forEach((char) => {
+      if (groups[char.rarity]) {
+        groups[char.rarity].push(char)
+      }
+    })
+    return groups
+  }, [filteredCharacters, view])
+
+  const handleCharacterClick = (character) => {
+    setSelectedCharacter(character)
+  }
+
+  const handleWishlistToggle = (characterId, inWishlist) => {
+    setAlbumData(prev => ({
+      ...prev,
+      characters: prev.characters.map(c =>
+        c.id === characterId ? { ...c, inWishlist } : c
+      )
+    }))
+  }
+
+  const themeLabels = {
+    football: '⚽ ตำนานลูกหนัง',
+    anime: '🎌 จักรวาลอนิเมะ',
+    famous: '🏛️ ยุคสมัยและบุคคลสำคัญ',
+  }
+
+  const rarityLabels = {
+    5: '★★★★★ ระดับตำนาน',
+    4: '★★★★ ระดับหายาก',
+    3: '★★★ ระดับทั่วไป',
+  }
+
+  return (
+    <CyberpunkLayout>
+      <Navbar />
+      <main className="pt-16 md:pt-24 pb-24 md:pb-12 px-3 sm:px-4 max-w-7xl mx-auto">
+        {/* Header */}
+        <header className="mb-8 border-b border-white/10 pb-4">
+          <h1 className="text-4xl font-display font-bold text-white mb-2 glitch" data-text="สมุดสะสมตัวละคร">
+            สมุดสะสมตัวละคร
+          </h1>
+          <p className="font-mono text-neon-pink text-xs tracking-widest">
+            // ตัวละครทั้งหมด: {albumData?.progress?.collected || 0} / {albumData?.progress?.total || 0}
+          </p>
+        </header>
+
+        {/* Loading State */}
+        {loading && (
+          <div className="flex items-center justify-center py-20">
+            <Loader2 className="w-8 h-8 animate-spin text-neon-blue" />
+            <span className="ml-2 text-white/60 font-mono">กำลังโหลดคลังสะสม...</span>
+          </div>
+        )}
+
+        {!loading && albumData && (
+          <>
+            {/* Filters */}
+            <div className="mb-8 bg-cyber-dark/30 border border-white/10 rounded-lg p-4">
+              <AlbumFilters
+                view={view}
+                onViewChange={setView}
+                filters={filters}
+                onFilterChange={setFilters}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                showWishlistOnly={showWishlistOnly}
+                onWishlistToggle={setShowWishlistOnly}
+              />
+            </div>
+
+            {/* Grid View */}
+            {view === 'grid' && (
+              <AlbumGrid
+                characters={filteredCharacters}
+                progress={albumData.progress}
+                onCharacterClick={handleCharacterClick}
+                onWishlistToggle={handleWishlistToggle}
+              />
+            )}
+
+            {/* Theme View */}
+            {view === 'theme' && charactersByTheme && (
+              <div className="space-y-8">
+                {Object.entries(charactersByTheme).map(([theme, characters]) => (
+                  characters.length > 0 && (
+                    <motion.div
+                      key={theme}
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                    >
+                      <div className="flex items-center gap-2 mb-4">
+                        <Trophy className="w-5 h-5 text-neon-blue" />
+                        <h2 className="text-xl font-display font-bold text-white">
+                          {themeLabels[theme]}
+                        </h2>
+                        <span className="text-white/40 text-sm font-mono">
+                          ({characters.filter(c => c.isCollected).length}/{characters.length})
+                        </span>
+                      </div>
+                      <AlbumGrid
+                        characters={characters}
+                        progress={{
+                          collected: characters.filter(c => c.isCollected).length,
+                          total: characters.length,
+                          percentage: Math.round(characters.filter(c => c.isCollected).length / characters.length * 100)
+                        }}
+                        onCharacterClick={handleCharacterClick}
+                        onWishlistToggle={handleWishlistToggle}
+                      />
+                    </motion.div>
+                  )
+                ))}
+              </div>
+            )}
+
+            {/* Rarity View */}
+            {view === 'rarity' && charactersByRarity && (
+              <div className="space-y-8">
+                {[5, 4, 3].map((rarity) => (
+                  charactersByRarity[rarity]?.length > 0 && (
+                    <motion.div
+                      key={rarity}
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                    >
+                      <div className="flex items-center gap-2 mb-4">
+                        <Sparkles className={`w-5 h-5 ${rarity === 5 ? 'text-yellow-400' : rarity === 4 ? 'text-purple-400' : 'text-blue-400'}`} />
+                        <h2 className="text-xl font-display font-bold text-white">
+                          {rarityLabels[rarity]}
+                        </h2>
+                        <span className="text-white/40 text-sm font-mono">
+                          ({charactersByRarity[rarity].filter(c => c.isCollected).length}/{charactersByRarity[rarity].length})
+                        </span>
+                      </div>
+                      <AlbumGrid
+                        characters={charactersByRarity[rarity]}
+                        progress={{
+                          collected: charactersByRarity[rarity].filter(c => c.isCollected).length,
+                          total: charactersByRarity[rarity].length,
+                          percentage: Math.round(charactersByRarity[rarity].filter(c => c.isCollected).length / charactersByRarity[rarity].length * 100)
+                        }}
+                        onCharacterClick={handleCharacterClick}
+                        onWishlistToggle={handleWishlistToggle}
+                      />
+                    </motion.div>
+                  )
+                ))}
+              </div>
+            )}
+
+            {/* Release View */}
+            {view === 'release' && (
+              <AlbumGrid
+                characters={filteredCharacters}
+                progress={albumData.progress}
+                onCharacterClick={handleCharacterClick}
+                onWishlistToggle={handleWishlistToggle}
+              />
+            )}
+
+            {/* Set Bonuses Section */}
+            {setBonuses.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.5 }}
+                className="mt-12"
+              >
+                <div className="flex items-center gap-2 mb-6">
+                  <Trophy className="w-6 h-6 text-neon-yellow" />
+                  <h2 className="text-2xl font-display font-bold text-white">รางวัลสะสมครบเซ็ต</h2>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {setBonuses.map((set) => (
+                    <SetBonusCard
+                      key={set.id}
+                      set={set}
+                      studentId={user.id}
+                    />
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </>
+        )}
+
+        {/* Empty State */}
+        {!loading && !albumData && (
+          <div className="text-center py-20 border border-white/10 border-dashed rounded-lg bg-cyber-dark/30">
+            <p className="font-mono text-white/40 mb-4">ไม่พบข้อมูลสมุดสะสม</p>
+            <p className="text-white/30 text-sm">เริ่มสุ่มตัวละครเพื่อสะสมลงสมุดกันเลย!</p>
+          </div>
+        )}
+      </main>
+
+      {/* Character Detail Modal */}
+      {selectedCharacter && (
+        <CharacterDetailModal
+          character={selectedCharacter}
+          onClose={() => setSelectedCharacter(null)}
+        />
+      )}
+    </CyberpunkLayout>
+  )
+}
+
+// Character Detail Modal Component
+function CharacterDetailModal({ character, onClose }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        exit={{ scale: 0.9, opacity: 0 }}
+        className="bg-cyber-dark border border-white/20 rounded-lg max-w-md w-full overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Character Image */}
+        <div className="relative aspect-[3/4]">
+          <img
+            src={character.imageUrl}
+            alt={character.name}
+            className="w-full h-full object-cover"
+            onError={(e) => {
+              e.target.src = 'https://placehold.co/400x520/1e293b/94a3b8?text=' + encodeURIComponent(character.name || '')
+            }}
+          />
+          <button
+            onClick={onClose}
+            className="absolute top-4 right-4 w-8 h-8 bg-black/50 rounded-full flex items-center justify-center text-white hover:bg-black/70 transition-colors"
+          >
+            ×
+          </button>
+        </div>
+
+        {/* Info */}
+        <div className="p-6">
+          <h2 className="text-2xl font-display font-bold text-white mb-2">{character.name}</h2>
+
+          <div className="flex items-center gap-4 mb-4">
+            <span className={`px-3 py-1 rounded text-sm font-bold ${character.rarity === 5 ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/50' :
+              character.rarity === 4 ? 'bg-purple-500/20 text-purple-400 border border-purple-500/50' :
+                'bg-blue-500/20 text-blue-400 border border-blue-500/50'
+              }`}>
+              {'★'.repeat(character.rarity)}
+            </span>
+            <span className="text-white/60 capitalize">
+              {character.theme === 'football' ? 'ฟุตบอล' : character.theme === 'anime' ? 'อนิเมะ' : character.theme === 'famous' ? 'คนดัง' : character.theme}
+            </span>
+          </div>
+
+          {character.isCollected ? (
+            <div className="space-y-2 text-sm">
+              <p className="text-white/60">
+                จำนวนที่สะสมได้: <span className="text-neon-blue">×{character.duplicates}</span>
+              </p>
+              {character.obtainedAt && (
+                <p className="text-white/60">
+                  ได้รับเมื่อ: <span className="text-white">{new Date(character.obtainedAt).toLocaleDateString('th-TH')}</span>
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="text-white/40 text-sm">ยังไม่ได้รับตัวละครนี้</p>
+          )}
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
