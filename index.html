@@ -13,6 +13,24 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Bai+Jamjuree:wght@400;500;600;700&family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <style>
+      /* Mobile-first: safe area + touch-friendly */
+      html { -webkit-tap-highlight-color: transparent; }
+      body {
+        padding-top: env(safe-area-inset-top);
+        padding-bottom: env(safe-area-inset-bottom);
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+      }
+      @media (max-width: 768px) {
+        .touch-target { min-height: 44px; min-width: 44px; }
+      }
+      @media print {
+        body * { visibility: hidden; }
+        #barcode-print-root, #barcode-print-root * { visibility: visible; }
+        #barcode-print-root { position: absolute; left: 0; top: 0; width: 100%; background: #fff; padding: 16px; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

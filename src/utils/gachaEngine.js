@@ -1,7 +1,7 @@
 /**
  * Gacha Engine — Classroom Legends
  *
- * Rates: 3★ 85%, 4★ 13%, 5★ 2%
+ * Rates: 3★ 88%, 4★ 10%, 5★ 2%
  * Pity: guaranteed 5★ at 90 pulls. Soft pity: increased 5★ rate after 75 pulls.
  * Rate-Up: featured characters get boosted probability within their rarity tier.
  * 10-Pull Guarantee: at least one 4★+ in every 10-pull batch.
@@ -12,7 +12,7 @@ export const SOFT_PITY_START = 75
 export const COST_SINGLE = 160
 export const COST_TEN = 1600
 
-const BASE_RATES = { 3: 0.85, 4: 0.13, 5: 0.02 }
+const BASE_RATES = { 3: 0.88, 4: 0.10, 5: 0.02 }
 
 /**
  * Get effective rates based on pity counter (soft pity ramp)

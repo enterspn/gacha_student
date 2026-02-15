@@ -21,9 +21,23 @@ export default function ScannerPage() {
     setMessage('')
     try {
       const s = await getStudent(id)
-      setStudent(s)
-      setMessage(s ? `ตรวจพบนักเรียน: ${s.name}` : 'ไม่พบข้อมูลนักเรียน ต้องการสร้างข้อมูลใหม่หรือไม่?')
-      if (!s) setStatus('error')
+      if (s) {
+        const pts = Math.max(0, Number(pointsToAdd) || 0)
+        if (pts > 0) {
+          await updateStudentPoints(s.id, pts)
+          const newPoints = (s.points ?? 0) + pts
+          setStudent({ ...s, points: newPoints })
+          setMessage(`เพิ่มคะแนนสำเร็จ: ${s.name} +${pts} (รวม ${newPoints} แต้ม)`)
+          setStatus('success')
+        } else {
+          setStudent(s)
+          setMessage(`ตรวจพบนักเรียน: ${s.name} — กรุณากรอกจำนวนคะแนนที่ต้องการให้แล้วสแกนใหม่`)
+          setStatus('')
+        }
+      } else {
+        setMessage('ไม่พบข้อมูลนักเรียน ต้องการสร้างข้อมูลใหม่หรือไม่?')
+        setStatus('error')
+      }
     } catch (e) {
       setMessage(e.message ?? 'ระบบขัดข้อง')
       setStatus('error')
@@ -69,7 +83,6 @@ export default function ScannerPage() {
     setStudent(null)
     setStatus('')
     setMessage('')
-    setPointsToAdd(50)
     setScannerKey((k) => k + 1)
   }
 
@@ -89,7 +102,18 @@ export default function ScannerPage() {
             </p>
           </motion.div>
 
-          <CyberCard className="mb-6 relative overflow-hidden">
+          <CyberCard className="mb-4 relative overflow-hidden">
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <label className="font-mono text-white/70 text-sm">คะแนนที่จะให้เมื่อสแกน:</label>
+              <input
+                type="number"
+                min="0"
+                value={pointsToAdd}
+                onChange={(e) => setPointsToAdd(Number(e.target.value) || 0)}
+                className="w-24 px-3 py-2 bg-slate-800 border border-white/10 rounded-lg text-white font-mono text-lg"
+              />
+              <span className="text-white/40 text-sm">แต้ม</span>
+            </div>
             <div className="absolute top-0 right-0 p-2 font-mono text-[10px] text-white/30">CAM_01</div>
             <QRScanner key={scannerKey} onScan={handleScan} />
           </CyberCard>
@@ -114,7 +138,7 @@ export default function ScannerPage() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
             >
-              <CyberCard className="mb-6 border-neon-yellow/50">
+              <CyberCard className="mb-6 border-green-500/50">
                 <div className="flex justify-between items-start mb-4">
                   <div>
                     <h3 className="text-xl font-display font-bold text-white">{student.name}</h3>
@@ -124,23 +148,23 @@ export default function ScannerPage() {
                     <p className="font-mono text-neon-yellow text-xl font-bold">{student.points ?? 0} PTS</p>
                   </div>
                 </div>
-
+                <p className="text-white/60 text-sm mb-4">เพิ่มคะแนนให้คนนี้แล้ว — เปลี่ยนจำนวนด้านบนแล้วสแกนคนถัดไปได้เลย</p>
                 <div className="grid gap-4">
                   <div className="flex gap-2 items-center">
                     <CyberInput
                       className="w-24"
                       type="number"
-                      min="1"
+                      min="0"
                       value={pointsToAdd}
                       onChange={(e) => setPointsToAdd(Number(e.target.value) || 0)}
                     />
-                    <CyberButton onClick={handleAddPoints} variant="primary" className="flex-1">
-                      เพิ่มแต้ม
-                    </CyberButton>
+                    <span className="text-white/40 text-sm">แต้มสำหรับการสแกนครั้งถัดไป</span>
                   </div>
-
+                  <CyberButton onClick={handleAddPoints} variant="primary" className="w-full">
+                    ให้คะแนนเพิ่มอีก (คนนี้)
+                  </CyberButton>
                   <CyberButton onClick={handleReset} variant="secondary" className="w-full">
-                    รีเซ็ตสแกนเนอร์
+                    สแกนคนถัดไป
                   </CyberButton>
                 </div>
               </CyberCard>

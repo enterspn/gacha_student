@@ -1,20 +1,28 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-    getAllStudents, updateStudentPoints, deleteStudent, getOrCreateStudent,
+    getAllStudents, updateStudentPoints, deleteStudent, getOrCreateStudent, updateStudentPassword,
     getAllCharacters, addCharacter, updateCharacter, deleteCharacter,
-    getActiveBanners, createBanner, updateBanner, deleteBanner, toggleBannerActive,
+    getAllBanners, createBanner, updateBanner, deleteBanner, toggleBannerActive,
     // New Phase 4 imports
     getPointTemplates, createPointTemplate, updatePointTemplate, deletePointTemplate,
     getBehaviorCategories, getClassAnalytics, exportClassReport,
-    getClassrooms, getStudentsByClassroom
+    getClassrooms, getStudentsByClassroom,
+    getAllQuizQuestions, addQuizQuestion, addQuizQuestionsBulk, deleteQuizQuestion,
+    getAllQuests, createQuest, updateQuest, deleteQuest,
+    getShopItems, createShopItem, updateShopItem, deleteShopItem,
+    getAllAnnouncements, createAnnouncement, updateAnnouncement, deleteAnnouncement,
+    getTeachers, addTeacher, deleteTeacher,
+    getCardRedemptions, resolveCardRedemption,
+    getRequests, updateRequestStatus,
+    uploadImage
 } from '../firebase/services'
 import {
-    Search, Trash2, Plus, RefreshCw, QrCode, Monitor, X,
+    Search, Trash2, Plus, RefreshCw, QrCode, Monitor, X, Menu,
     Users, Shield, Flame, Image as ImageIcon, CheckCircle2,
     Sparkles, Clock, Edit, Power, Save, XCircle,
-    // New icons
-    BarChart3, FileText, Activity, Settings, Award, Download
+    BarChart3, FileText, Activity, Settings, Award, Download,
+    FileSpreadsheet, Barcode as BarcodeIcon, Gamepad2, ShoppingBag, Megaphone, UserPlus, Gift, Bell
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
@@ -29,6 +37,9 @@ import QRCodeGenerator from '../components/teacher/QRCodeGenerator'
 import PointTemplateCard from '../components/teacher/PointTemplateCard'
 import ClassAnalyticsCard from '../components/teacher/ClassAnalyticsCard'
 import PointsTrendChart from '../components/teacher/PointsTrendChart'
+import StudentExcelImport from '../components/teacher/StudentExcelImport'
+import BarcodePrintModal from '../components/teacher/BarcodePrintModal'
+import CharacterExcelImport from '../components/teacher/CharacterExcelImport'
 
 export default function TeacherDashboard() {
     const { user } = useAuth()
@@ -36,6 +47,8 @@ export default function TeacherDashboard() {
     const [students, setStudents] = useState([])
     const [characters, setCharacters] = useState([])
     const [banners, setBanners] = useState([])
+    const [cardRedemptions, setCardRedemptions] = useState([])
+    const [requests, setRequests] = useState([]) // Admin Notifications (Use Card requests)
     const [loading, setLoading] = useState(true)
     const [searchTerm, setSearchTerm] = useState('')
     const [selectedStudentQr, setSelectedStudentQr] = useState(null)
@@ -44,11 +57,16 @@ export default function TeacherDashboard() {
     // Form states
     const [newStudentId, setNewStudentId] = useState('')
     const [newStudentName, setNewStudentName] = useState('')
+    const [newStudentDob, setNewStudentDob] = useState('') // วันเดือนปีเกิด ใช้เป็นรหัสผ่านล็อกอิน
 
     const [newCharName, setNewCharName] = useState('')
     const [newCharRarity, setNewCharRarity] = useState(3)
     const [newCharTheme, setNewCharTheme] = useState('football')
     const [newCharUrl, setNewCharUrl] = useState('')
+    const [imageUploading, setImageUploading] = useState(false)
+    const charImageInputRef = useRef(null)
+    const editCharImageInputRef = useRef(null)
+    const bannerImageInputRef = useRef(null)
 
     // Edit character modal
     const [editingCharacter, setEditingCharacter] = useState(null)
@@ -94,8 +112,29 @@ export default function TeacherDashboard() {
     // Modal states
     const [showBulkPointsModal, setShowBulkPointsModal] = useState(false)
     const [showBehaviorModal, setShowBehaviorModal] = useState(false)
-    const [showStudentDetail, setShowStudentDetail] = useState(null) // student object or null
-    const [showQRGenerator, setShowQRGenerator] = useState(null) // { student?, classroom? } or null
+    const [showStudentDetail, setShowStudentDetail] = useState(null)
+    const [showQRGenerator, setShowQRGenerator] = useState(null)
+    const [showExcelImport, setShowExcelImport] = useState(false)
+    const [showBarcodePrint, setShowBarcodePrint] = useState(null)
+    const [showCharacterImport, setShowCharacterImport] = useState(false)
+    const [quizQuestions, setQuizQuestions] = useState([])
+    const [quizForm, setQuizForm] = useState({ question: '', options: ['', ''], correctIndex: 0, category: 'general' })
+    const [quests, setQuests] = useState([])
+    const [shopItems, setShopItems] = useState([])
+    const [questForm, setQuestForm] = useState({
+        name: '', description: '', type: 'daily', requirementType: 'pull', requirementCount: 1, requirementRarity: 4,
+        rewardType: 'points', rewardValue: 50, isActive: true, isClaimable: false, sortOrder: 0
+    })
+    const [shopForm, setShopForm] = useState({
+        name: '', description: '', cost: 100, costType: 'stardust', type: 'gacha_ticket', icon: '🎁', stock: -1,
+        rarity: 3, pulls: 1, duration: 24
+    })
+    const [announcements, setAnnouncements] = useState([])
+    const [announcementForm, setAnnouncementForm] = useState({ title: '', body: '', isActive: true })
+    const [teachersList, setTeachersList] = useState([])
+    const [isTeacher, setIsTeacher] = useState(false)
+    const [adminFormId, setAdminFormId] = useState('')
+    const [sidebarOpen, setSidebarOpen] = useState(false)
 
     // Template form
     const [showTemplateForm, setShowTemplateForm] = useState(false)
@@ -106,37 +145,83 @@ export default function TeacherDashboard() {
     })
 
     useEffect(() => {
-        if (!user || user.studentId !== 'T001') {
+        if (!user) {
             navigate('/')
             return
         }
-        loadData()
+        let cancelled = false
+        setLoading(true)
+        getTeachers()
+            .then((list) => {
+                if (cancelled) return
+                const isTeacher = user.studentId === 'T001' || list.some((t) => t.id === user.studentId || t.teacherId === user.studentId)
+                if (!isTeacher) {
+                    navigate('/')
+                    return
+                }
+                setIsTeacher(true)
+                setTeachersList(list)
+                return loadData()
+            })
+            .catch((err) => {
+                if (!cancelled) console.error('Error loading teachers:', err)
+                navigate('/')
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false)
+            })
+        return () => { cancelled = true }
     }, [user, navigate])
 
     const loadData = async () => {
         setLoading(true)
         try {
-            const [sData, cData, bData, clsData, tplData, catData] = await Promise.all([
+            const results = await Promise.allSettled([
                 getAllStudents(),
                 getAllCharacters(),
-                getActiveBanners(),
+                getAllBanners(),
                 getClassrooms(),
                 getPointTemplates(),
                 getBehaviorCategories()
             ])
-            sData.sort((a, b) => (b.points || 0) - (a.points || 0))
-            setStudents(sData)
-            setCharacters(cData)
-            setBanners(bData)
-            setClassrooms(clsData)
-            setTemplates(tplData)
-            setBehaviorCategories(catData)
+            const [sData, cData, bData, clsData, tplData, catData] = results.map((r) => (r.status === 'fulfilled' ? r.value : []))
+            if (Array.isArray(sData) && sData.length >= 0) {
+                const sorted = [...sData].sort((a, b) => {
+                    const room = (a.classroom || '').localeCompare(b.classroom || '', 'th')
+                    if (room !== 0) return room
+                    return (b.points || 0) - (a.points || 0)
+                })
+                setStudents(sorted)
+            }
+            if (Array.isArray(cData)) setCharacters(cData)
+            if (Array.isArray(bData)) setBanners(bData)
+            if (Array.isArray(clsData)) setClassrooms(clsData)
+            if (Array.isArray(tplData)) setTemplates(tplData)
+            if (Array.isArray(catData)) setBehaviorCategories(catData)
+            results.forEach((r, i) => {
+                if (r.status === 'rejected') console.error('Load failed:', ['students', 'characters', 'banners', 'classrooms', 'templates', 'categories'][i], r.reason)
+            })
         } catch (error) {
             console.error('Error loading data:', error)
+            return []
         } finally {
             setLoading(false)
         }
     }
+
+    // Load card redemptions when tab is cardRequests
+    useEffect(() => {
+        if (activeTab === 'cardRequests') {
+            getCardRedemptions().then(setCardRedemptions).catch(() => setCardRedemptions([]))
+        }
+    }, [activeTab])
+
+    // Load requests (Admin Notifications) when tab is notifications
+    useEffect(() => {
+        if (activeTab === 'notifications') {
+            getRequests().then(setRequests).catch(() => setRequests([]))
+        }
+    }, [activeTab])
 
     // Classroom filtering effect
     useEffect(() => {
@@ -162,6 +247,14 @@ export default function TeacherDashboard() {
             loadAnalytics()
         }
     }, [activeTab, selectedClassroom, analyticsTimeRange])
+
+    useEffect(() => {
+        if (activeTab === 'games') getAllQuizQuestions().then(setQuizQuestions).catch(console.error)
+        if (activeTab === 'quests') getAllQuests().then(setQuests).catch(console.error)
+        if (activeTab === 'shop') getShopItems().then(setShopItems).catch(console.error)
+        if (activeTab === 'announcements') getAllAnnouncements().then(setAnnouncements).catch(console.error)
+        if (activeTab === 'admin') getTeachers().then(setTeachersList).catch(console.error)
+    }, [activeTab])
 
     const loadAnalytics = async () => {
         if (!selectedClassroom || selectedClassroom === 'all') return
@@ -189,7 +282,14 @@ export default function TeacherDashboard() {
         try {
             await deleteCharacter(docId)
             setCharacters(prev => prev.filter(c => c.id !== docId))
-        } catch (error) { alert(error.message) }
+        } catch (error) {
+            const msg = error?.message || ''
+            if (msg.includes('permission') || msg.includes('Permission')) {
+                alert('ระบบไม่มีสิทธิ์ลบข้อมูล (Firestore rules) กรุณา deploy: firebase deploy --only firestore:rules')
+            } else {
+                alert(msg || 'เกิดข้อผิดพลาด')
+            }
+        }
     }
 
     const handleQuickAddPoints = async (docId, currentPoints, amount) => {
@@ -259,6 +359,111 @@ export default function TeacherDashboard() {
         } catch (error) { alert(error.message) }
     }
 
+    const handleAddQuizQuestion = async (e) => {
+        e.preventDefault()
+        const { question, options, correctIndex, category } = quizForm
+        const opts = options.filter(Boolean)
+        if (!question.trim() || opts.length < 2) {
+            alert('กรุณากรอกคำถามและตัวเลือกอย่างน้อย 2 ข้อ')
+            return
+        }
+        try {
+            await addQuizQuestion({ question: question.trim(), options: opts, correctIndex: Math.min(correctIndex, opts.length - 1), category: category || 'general' })
+            setQuizForm({ question: '', options: ['', ''], correctIndex: 0, category: 'general' })
+            const list = await getAllQuizQuestions()
+            setQuizQuestions(list)
+        } catch (error) { alert(error?.message || 'เกิดข้อผิดพลาด') }
+    }
+
+    const handleDeleteQuizQuestion = async (id) => {
+        if (!window.confirm('ลบคำถามนี้?')) return
+        try {
+            await deleteQuizQuestion(id)
+            setQuizQuestions(prev => prev.filter(q => q.id !== id))
+        } catch (error) { alert(error?.message) }
+    }
+
+    const [quizBulkPaste, setQuizBulkPaste] = useState('')
+    const handleBulkQuizImport = async (e) => {
+        e.preventDefault()
+        const text = quizBulkPaste.trim()
+        if (!text) { alert('กรุณาวางข้อความ (รูปแบบ: คำถาม<TAB>ตัวเลือก1<TAB>ตัวเลือก2<TAB>...<TAB>เลขข้อที่ถูก)'); return }
+        const lines = text.split(/\n/).map(l => l.trim()).filter(Boolean)
+        const list = []
+        for (const line of lines) {
+            const parts = line.split(/[\t|]/).map(p => p.trim()).filter(Boolean)
+            if (parts.length < 3) continue
+            const last = parts[parts.length - 1]
+            const numVal = parseInt(last, 10)
+            const lastIsCorrectIndex = !Number.isNaN(numVal) && numVal >= 0
+            const options = lastIsCorrectIndex ? parts.slice(1, parts.length - 1) : parts.slice(1)
+            if (options.length < 2) continue
+            const correctIndex = lastIsCorrectIndex ? Math.min(numVal, options.length - 1) : 0
+            list.push({ question: parts[0], options, correctIndex, category: 'general' })
+        }
+        if (list.length === 0) { alert('ไม่พบคำถามที่ใช้ได้ (ต้องมีคำถาม + ตัวเลือกอย่างน้อย 2 ข้อ + เลขข้อที่ถูกต่อบรรทัด)'); return }
+        try {
+            await addQuizQuestionsBulk(list)
+            setQuizBulkPaste('')
+            const q = await getAllQuizQuestions()
+            setQuizQuestions(q)
+            alert(`นำเข้า ${list.length} คำถามแล้ว`)
+        } catch (err) { alert(err?.message || 'นำเข้าล้มเหลว') }
+    }
+
+    const handleAddQuest = async (e) => {
+        e.preventDefault()
+        const { name, description, type, requirementType, requirementCount, requirementRarity, rewardType, rewardValue, isActive, isClaimable, sortOrder } = questForm
+        const requirementValue = requirementType === 'collect_rarity' ? { rarity: Number(requirementRarity), count: Number(requirementCount) } : { count: Number(requirementCount) }
+        try {
+            await createQuest({ name: name.trim(), description: description.trim(), type, requirementType, requirementValue, rewardType, rewardValue: Number(rewardValue), isActive, isClaimable, sortOrder: Number(sortOrder) })
+            setQuestForm({ name: '', description: '', type: 'daily', requirementType: 'pull', requirementCount: 1, requirementRarity: 4, rewardType: 'points', rewardValue: 50, isActive: true, isClaimable: false, sortOrder: quests.length })
+            const list = await getAllQuests()
+            setQuests(list)
+        } catch (err) { alert(err?.message || 'เพิ่มภารกิจไม่สำเร็จ') }
+    }
+
+    const handleAddAdmin = async (e) => {
+        e.preventDefault()
+        const id = adminFormId.trim().toUpperCase()
+        if (!id) { alert('กรุณาระบุรหัสแอดมิน'); return }
+        if (id === 'T001') { alert('T001 เป็นครูหลักอยู่แล้ว'); return }
+        if (teachersList.some((t) => (t.id || t.teacherId) === id)) { alert('รหัสนี้เป็นแอดมินแล้ว'); return }
+        try {
+            await addTeacher(id)
+            setAdminFormId('')
+            const list = await getTeachers()
+            setTeachersList(list)
+        } catch (err) { alert(err?.message || 'เพิ่มแอดมินไม่สำเร็จ') }
+    }
+
+    const handleAddAnnouncement = async (e) => {
+        e.preventDefault()
+        const { title, body, isActive } = announcementForm
+        if (!title.trim()) { alert('กรุณาใส่หัวข้อ'); return }
+        try {
+            await createAnnouncement({ title: title.trim(), body: (body || '').trim(), isActive })
+            setAnnouncementForm({ title: '', body: '', isActive: true })
+            const list = await getAllAnnouncements()
+            setAnnouncements(list)
+        } catch (err) { alert(err?.message || 'เพิ่มประกาศไม่สำเร็จ') }
+    }
+
+    const handleAddShopItem = async (e) => {
+        e.preventDefault()
+        const { name, description, cost, costType, type, icon, stock, rarity, pulls, duration } = shopForm
+        const payload = { name: name.trim(), description: description.trim(), cost: Number(cost), costType, type, icon: icon || '🎁', stock: stock === '' || stock === -1 ? -1 : Number(stock) }
+        if (type === 'character_selector') payload.rarity = Number(rarity)
+        if (type === 'gacha_ticket') payload.pulls = Number(pulls)
+        if (type === 'double_points') payload.duration = Number(duration) || 24
+        try {
+            await createShopItem(payload)
+            setShopForm({ name: '', description: '', cost: 100, costType: 'stardust', type: 'gacha_ticket', icon: '🎁', stock: -1, rarity: 3, pulls: 1, duration: 24 })
+            const list = await getShopItems()
+            setShopItems(list)
+        } catch (err) { alert(err?.message || 'เพิ่มสินค้าไม่สำเร็จ') }
+    }
+
     const resetTemplateForm = () => {
         setEditingTemplate(null)
         setTemplateForm({ name: '', nameEn: '', pointValue: 0, category: 'positive', description: '', icon: '📝', color: '#10b981' })
@@ -280,25 +485,55 @@ export default function TeacherDashboard() {
 
     const handleAddStudent = async (e) => {
         e.preventDefault()
+        if (!newStudentId?.trim()) {
+            alert('กรุณากรอกรหัสนักเรียน')
+            return
+        }
         try {
-            await getOrCreateStudent(newStudentId.trim(), newStudentName.trim() || `นักเรียน ${newStudentId}`)
-            setNewStudentId(''); setNewStudentName('')
-            loadData()
-        } catch (error) { alert(error.message) }
+            const addedId = newStudentId.trim()
+            await getOrCreateStudent(
+                addedId,
+                newStudentName.trim() || `นักเรียน ${addedId}`,
+                newStudentDob.trim(),
+                newStudentDob.trim()
+            )
+            setNewStudentId(''); setNewStudentName(''); setNewStudentDob('')
+            const list = await loadData()
+            const added = list.find((s) => s.studentId === addedId)
+            if (added) setShowStudentDetail(added)
+        } catch (error) {
+            const msg = error?.message || ''
+            if (msg.includes('permission') || msg.includes('Permission')) {
+                alert('ระบบไม่มีสิทธิ์เขียนข้อมูล (Firestore) กรุณา deploy กฎ: firebase deploy --only firestore:rules')
+            } else {
+                alert(msg || 'เกิดข้อผิดพลาด')
+            }
+        }
     }
 
     const handleAddCharacter = async (e) => {
         e.preventDefault()
+        if (!newCharName?.trim()) {
+            alert('กรุณากรอกชื่อตัวละคร')
+            return
+        }
         try {
             await addCharacter({
-                name: newCharName,
+                name: newCharName.trim(),
                 rarity: Number(newCharRarity),
                 theme: newCharTheme,
-                imageUrl: newCharUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${newCharName}`
+                imageUrl: newCharUrl?.trim() || `https://api.dicebear.com/7.x/avataaars/svg?seed=${newCharName}`
             })
             setNewCharName(''); setNewCharUrl('')
             loadData()
-        } catch (error) { alert(error.message) }
+        } catch (error) {
+            const msg = error?.message || ''
+            if (msg.includes('permission') || msg.includes('Permission')) {
+                alert('ระบบไม่มีสิทธิ์เขียนข้อมูล (Firestore rules) กรุณา deploy กฎ: firebase deploy --only firestore:rules')
+            } else {
+                alert(msg || 'เกิดข้อผิดพลาด')
+            }
+        }
     }
 
     const startEditCharacter = (c) => {
@@ -319,16 +554,27 @@ export default function TeacherDashboard() {
     const handleUpdateCharacter = async (e) => {
         e.preventDefault()
         if (!editingCharacter) return
+        if (!editCharForm.name?.trim()) {
+            alert('กรุณากรอกชื่อตัวละคร')
+            return
+        }
         try {
             await updateCharacter(editingCharacter.id, {
-                name: editCharForm.name,
+                name: editCharForm.name.trim(),
                 rarity: Number(editCharForm.rarity),
                 theme: editCharForm.theme,
-                imageUrl: editCharForm.imageUrl || ''
+                imageUrl: editCharForm.imageUrl?.trim() || ''
             })
             resetEditChar()
             loadData()
-        } catch (error) { alert(error.message) }
+        } catch (error) {
+            const msg = error?.message || ''
+            if (msg.includes('permission') || msg.includes('Permission')) {
+                alert('ระบบไม่มีสิทธิ์เขียนข้อมูล (Firestore rules) กรุณา deploy: firebase deploy --only firestore:rules')
+            } else {
+                alert(msg || 'เกิดข้อผิดพลาด')
+            }
+        }
     }
 
     // Banner CRUD handlers
@@ -440,6 +686,13 @@ export default function TeacherDashboard() {
         { id: 'students', label: 'นักเรียน', icon: Users },
         { id: 'characters', label: 'ตัวละคร', icon: Flame },
         { id: 'banners', label: 'แบนเนอร์', icon: Sparkles },
+        { id: 'cardRequests', label: 'คำขอใช้การ์ด', icon: Gift },
+        { id: 'games', label: 'เกมรายวัน', icon: Gamepad2 },
+        { id: 'quests', label: 'ภารกิจ', icon: Award },
+        { id: 'shop', label: 'ร้านค้า', icon: ShoppingBag },
+        { id: 'announcements', label: 'ประกาศ', icon: Megaphone },
+        { id: 'admin', label: 'แอดมิน', icon: UserPlus },
+        { id: 'notifications', label: 'การแจ้งเตือน', icon: Bell },
         { id: 'analytics', label: 'วิเคราะห์', icon: BarChart3 },
         { id: 'templates', label: 'แม่แบบ', icon: FileText },
         { id: 'behavior', label: 'พฤติกรรม', icon: Activity },
@@ -449,12 +702,19 @@ export default function TeacherDashboard() {
         students: 'จัดการข้อมูลนักเรียน',
         characters: 'ฐานข้อมูลตัวละคร',
         banners: 'จัดการกิจกรรมสุ่ม (Banner)',
+        cardRequests: 'คำขอใช้การ์ด (R แลกของ / SR เลื่อนส่งงาน / SSR ช่วยชีวิต)',
+        games: 'เกมรายวัน — คำถามควิซ',
+        quests: 'จัดการภารกิจ',
+        shop: 'จัดการร้านค้า',
+        announcements: 'ประกาศจากครู',
+        admin: 'จัดการแอดมิน',
+        notifications: 'การแจ้งเตือน — คำขอใช้การ์ด (อนุมัติ/ปฏิเสธ)',
         analytics: 'วิเคราะห์ข้อมูลรายห้อง',
         templates: 'แม่แบบการให้แต้ม',
         behavior: 'ติดตามพฤติกรรมนักเรียน'
     }
 
-    if (!user || user.studentId !== 'T001') return null
+    if (!user || !isTeacher) return null
 
     return (
         <div className="min-h-screen bg-[#050510] text-white font-sans selection:bg-amber-500/30">
@@ -545,14 +805,39 @@ export default function TeacherDashboard() {
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="block text-xs text-white/60 mb-1 uppercase tracking-wider">URL รูป</label>
-                                    <input
-                                        type="url"
-                                        placeholder="ไม่ใส่ใช้รูปเดิม"
-                                        value={editCharForm.imageUrl}
-                                        onChange={e => setEditCharForm(prev => ({ ...prev, imageUrl: e.target.value }))}
-                                        className="w-full px-3 py-2 bg-slate-800 border border-white/10 rounded text-sm focus:outline-none focus:border-amber-500/50"
-                                    />
+                                    <label className="block text-xs text-white/60 mb-1 uppercase tracking-wider">URL รูป หรืออัพโหลด</label>
+                                    <div className="flex gap-2">
+                                        <input
+                                            type="url"
+                                            placeholder="ไม่ใส่ใช้รูปเดิม"
+                                            value={editCharForm.imageUrl}
+                                            onChange={e => setEditCharForm(prev => ({ ...prev, imageUrl: e.target.value }))}
+                                            className="flex-1 px-3 py-2 bg-slate-800 border border-white/10 rounded text-sm focus:outline-none focus:border-amber-500/50"
+                                        />
+                                        <input
+                                            ref={editCharImageInputRef}
+                                            type="file"
+                                            accept="image/*"
+                                            className="hidden"
+                                            onChange={async (e) => {
+                                                const file = e.target.files?.[0]
+                                                if (!file) return
+                                                setImageUploading(true)
+                                                try {
+                                                    const url = await uploadImage(file, 'characters')
+                                                    setEditCharForm(prev => ({ ...prev, imageUrl: url }))
+                                                } catch (err) {
+                                                    alert(err?.message || 'อัพโหลดไม่สำเร็จ')
+                                                } finally {
+                                                    setImageUploading(false)
+                                                    e.target.value = ''
+                                                }
+                                            }}
+                                        />
+                                        <button type="button" onClick={() => editCharImageInputRef.current?.click()} disabled={imageUploading} className="p-2.5 bg-slate-600 hover:bg-slate-500 text-white rounded-lg shrink-0 disabled:opacity-50" title="อัพโหลดรูป">
+                                            {imageUploading ? '...' : <ImageIcon className="w-5 h-5" />}
+                                        </button>
+                                    </div>
                                 </div>
                                 <div className="flex gap-3 pt-4">
                                     <button type="button" onClick={resetEditChar} className="px-6 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition-all">
@@ -624,14 +909,39 @@ export default function TeacherDashboard() {
                                 </div>
 
                                 <div>
-                                    <label className="block text-xs text-white/60 mb-1 uppercase tracking-wider">URL รูปแบนเนอร์ (แนะนำ 400×280 หรือ 800×560 px)</label>
-                                    <input
-                                        type="url"
-                                        placeholder="https://..."
-                                        value={bannerForm.imageUrl}
-                                        onChange={e => setBannerForm({ ...bannerForm, imageUrl: e.target.value })}
-                                        className="w-full px-3 py-2 bg-slate-800 border border-white/10 rounded text-sm focus:outline-none focus:border-amber-500/50"
-                                    />
+                                    <label className="block text-xs text-white/60 mb-1 uppercase tracking-wider">URL รูปแบนเนอร์ หรืออัพโหลด (แนะนำ 400×280 หรือ 800×560 px)</label>
+                                    <div className="flex gap-2">
+                                        <input
+                                            type="url"
+                                            placeholder="https://..."
+                                            value={bannerForm.imageUrl}
+                                            onChange={e => setBannerForm({ ...bannerForm, imageUrl: e.target.value })}
+                                            className="flex-1 px-3 py-2 bg-slate-800 border border-white/10 rounded text-sm focus:outline-none focus:border-amber-500/50"
+                                        />
+                                        <input
+                                            ref={bannerImageInputRef}
+                                            type="file"
+                                            accept="image/*"
+                                            className="hidden"
+                                            onChange={async (e) => {
+                                                const file = e.target.files?.[0]
+                                                if (!file) return
+                                                setImageUploading(true)
+                                                try {
+                                                    const url = await uploadImage(file, 'banners')
+                                                    setBannerForm(prev => ({ ...prev, imageUrl: url }))
+                                                } catch (err) {
+                                                    alert(err?.message || 'อัพโหลดไม่สำเร็จ')
+                                                } finally {
+                                                    setImageUploading(false)
+                                                    e.target.value = ''
+                                                }
+                                            }}
+                                        />
+                                        <button type="button" onClick={() => bannerImageInputRef.current?.click()} disabled={imageUploading} className="p-2.5 bg-slate-600 hover:bg-slate-500 text-white rounded-lg shrink-0 disabled:opacity-50" title="อัพโหลดรูป">
+                                            {imageUploading ? '...' : <ImageIcon className="w-5 h-5" />}
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div className="grid grid-cols-2 gap-4">
@@ -827,34 +1137,56 @@ export default function TeacherDashboard() {
                 )}
             </AnimatePresence>
 
-            {/* Side Navigation (Desktop focus) */}
-            <div className="flex min-h-screen">
-                <aside className="w-64 bg-slate-900 border-r border-white/5 p-6 flex flex-col gap-8 sticky top-0 h-screen">
-                    <div className="flex items-center gap-3 px-2">
-                        <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(245,158,11,0.4)]">
-                            <Shield className="text-slate-900 w-6 h-6" />
+            {/* Side Navigation: เลื่อนได้บนมือถือ, แนบด้านบนบนเดสก์ท็อป */}
+            <div className="flex min-h-screen w-full overflow-x-hidden">
+                {/* Overlay when sidebar open on mobile */}
+                {sidebarOpen && (
+                    <div
+                        className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+                        onClick={() => setSidebarOpen(false)}
+                        aria-hidden
+                    />
+                )}
+                <aside
+                    className={`
+                        w-64 bg-slate-900 border-r border-white/5 p-6 flex flex-col gap-8
+                        fixed lg:sticky top-0 left-0 z-50 h-screen
+                        transform transition-transform duration-200 ease-out
+                        lg:transform-none
+                        ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+                    `}
+                    style={{ paddingTop: 'max(env(safe-area-inset-top), 1.5rem)' }}
+                >
+                    <div className="flex items-center justify-between gap-3 px-2">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(245,158,11,0.4)] shrink-0">
+                                <Shield className="text-slate-900 w-6 h-6" />
+                            </div>
+                            <div className="min-w-0">
+                                <h2 className="font-bold text-lg leading-tight tracking-tight truncate">ระบบครู</h2>
+                                <p className="text-[10px] font-mono text-white/40 uppercase tracking-widest">แผงควบคุมหลัก</p>
+                            </div>
                         </div>
-                        <div>
-                            <h2 className="font-bold text-lg leading-tight tracking-tight">ระบบครู</h2>
-                            <p className="text-[10px] font-mono text-white/40 uppercase tracking-widest">แผงควบคุมหลัก</p>
-                        </div>
+                        <button type="button" onClick={() => setSidebarOpen(false)} className="lg:hidden p-2 rounded-lg hover:bg-white/10 text-white/60" aria-label="ปิดเมนู">
+                            <X className="w-5 h-5" />
+                        </button>
                     </div>
 
-                    <nav className="flex flex-col gap-2">
+                    <nav className="flex flex-col gap-2 overflow-y-auto flex-1 min-h-0">
                         {tabs.map(tab => (
                             <button
                                 key={tab.id}
-                                onClick={() => setActiveTab(tab.id)}
-                                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${activeTab === tab.id ? 'bg-amber-500 text-slate-900 font-bold shadow-lg shadow-amber-500/20' : 'text-white/60 hover:bg-white/5'}`}
+                                onClick={() => { setActiveTab(tab.id); setSidebarOpen(false) }}
+                                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all text-left ${activeTab === tab.id ? 'bg-amber-500 text-slate-900 font-bold shadow-lg shadow-amber-500/20' : 'text-white/60 hover:bg-white/5'}`}
                             >
-                                <tab.icon className="w-5 h-5" />
-                                {tab.label}
+                                <tab.icon className="w-5 h-5 shrink-0" />
+                                <span className="truncate">{tab.label}</span>
                             </button>
                         ))}
                     </nav>
 
-                    <div className="mt-auto flex flex-col gap-3">
-                        <button onClick={() => navigate('/scanner')} className="w-full py-3 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 border border-indigo-600/30 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all">
+                    <div className="flex flex-col gap-3 pt-4 border-t border-white/5">
+                        <button onClick={() => { navigate('/scanner'); setSidebarOpen(false) }} className="w-full py-3 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 border border-indigo-600/30 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all">
                             <QrCode className="w-4 h-4" /> สแกนเนอร์พกพา
                         </button>
                         <button onClick={() => navigate('/')} className="w-full py-3 bg-white/5 hover:bg-white/10 text-white/60 rounded-xl text-xs font-bold transition-all">
@@ -863,14 +1195,17 @@ export default function TeacherDashboard() {
                     </div>
                 </aside>
 
-                <main className="flex-1 p-8 lg:p-12 max-w-6xl">
+                <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 xl:p-12 max-w-6xl w-full">
+                    <button type="button" onClick={() => setSidebarOpen(true)} className="lg:hidden mb-4 p-2 rounded-xl bg-slate-800 border border-white/10 text-white" aria-label="เปิดเมนู">
+                        <Menu className="w-6 h-6" />
+                    </button>
                     <header className="flex flex-wrap items-end justify-between gap-6 mb-12">
                         <div>
                             <h1 className="text-4xl font-bold mb-2 tracking-tight">
                                 {tabTitles[activeTab]}
                             </h1>
                             <p className="text-white/40 font-mono text-xs uppercase tracking-[0.2em]">
-                                // สถานะระบบ: <span className="text-emerald-400">ออนไลน์</span> // ผู้ใช้: T001
+                                // สถานะระบบ: <span className="text-emerald-400">ออนไลน์</span>
                             </p>
                         </div>
                         <button onClick={loadData} className="p-3 bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors ring-1 ring-white/10">
@@ -891,7 +1226,7 @@ export default function TeacherDashboard() {
                             </div>
 
                             {activeTab === 'students' ? (
-                                <form onSubmit={handleAddStudent} className="flex gap-2 p-1.5 bg-slate-900/50 rounded-2xl border border-white/5">
+                                <form onSubmit={handleAddStudent} className="flex flex-wrap gap-2 p-1.5 bg-slate-900/50 rounded-2xl border border-white/5">
                                     <input
                                         type="text" placeholder="รหัสนักเรียน" value={newStudentId}
                                         onChange={(e) => setNewStudentId(e.target.value)} required
@@ -902,11 +1237,20 @@ export default function TeacherDashboard() {
                                         onChange={(e) => setNewStudentName(e.target.value)}
                                         className="px-4 py-2 bg-transparent text-sm w-48 border-l border-white/5 focus:outline-none"
                                     />
+                                    <input
+                                        type="text"
+                                        placeholder="วันเดือนปีเกิด (ใช้เป็นรหัสผ่าน เช่น 01022532)"
+                                        value={newStudentDob}
+                                        onChange={(e) => setNewStudentDob(e.target.value)}
+                                        className="px-4 py-2 bg-transparent text-sm w-44 border-l border-white/5 focus:outline-none placeholder:text-white/40"
+                                    />
                                     <button type="submit" className="p-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-900 rounded-xl transition-all shadow-lg shadow-emerald-500/10">
                                         <Plus className="w-5 h-5" />
                                     </button>
                                 </form>
                             ) : activeTab === 'characters' ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-white/50 text-xs uppercase tracking-wider self-center">เพิ่มตัวละคร (รวม 4–5 ★ แรร์ได้)</span>
                                 <form onSubmit={handleAddCharacter} className="flex gap-2 p-1.5 bg-slate-900/50 rounded-2xl border border-white/5 overflow-x-auto max-w-full">
                                     <input
                                         type="text" placeholder="ชื่อตัวละคร" value={newCharName}
@@ -931,15 +1275,47 @@ export default function TeacherDashboard() {
                                     </select>
                                     <input
                                         type="url"
-                                        placeholder="URL รูป (ไม่ใส่ใช้รูปอัตโนมัติ)"
+                                        placeholder="URL รูป หรืออัพโหลดด้านขวา"
+                                        title="ใส่ URL หรือกดอัพโหลดรูป"
                                         value={newCharUrl}
                                         onChange={e => setNewCharUrl(e.target.value)}
                                         className="px-4 py-2 bg-transparent text-sm min-w-[140px] focus:outline-none border-l border-white/5 shrink-0 placeholder:text-white/30"
                                     />
+                                    <input
+                                        ref={charImageInputRef}
+                                        type="file"
+                                        accept="image/*"
+                                        className="hidden"
+                                        onChange={async (e) => {
+                                            const file = e.target.files?.[0]
+                                            if (!file) return
+                                            setImageUploading(true)
+                                            try {
+                                                const url = await uploadImage(file, 'characters')
+                                                setNewCharUrl(url)
+                                            } catch (err) {
+                                                alert(err?.message || 'อัพโหลดไม่สำเร็จ')
+                                            } finally {
+                                                setImageUploading(false)
+                                                e.target.value = ''
+                                            }
+                                        }}
+                                    />
+                                    <button type="button" onClick={() => charImageInputRef.current?.click()} disabled={imageUploading} className="p-2.5 bg-slate-600 hover:bg-slate-500 text-white rounded-xl text-xs shrink-0 disabled:opacity-50" title="อัพโหลดรูป">
+                                        {imageUploading ? '...' : <ImageIcon className="w-5 h-5" />}
+                                    </button>
                                     <button type="submit" className="p-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-900 rounded-xl transition-all shadow-lg shadow-emerald-500/10 shrink-0">
                                         <Plus className="w-5 h-5" />
                                     </button>
                                 </form>
+                                <button
+                                    onClick={() => setShowCharacterImport(true)}
+                                    className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl font-medium text-sm border border-white/10"
+                                >
+                                    <FileSpreadsheet className="w-4 h-4" />
+                                    นำเข้า Excel
+                                </button>
+                                </div>
                             ) : (
                                 <button
                                     onClick={() => setShowBannerForm(true)}
@@ -962,14 +1338,48 @@ export default function TeacherDashboard() {
                                     selectedClassroom={selectedClassroom}
                                     onSelect={setSelectedClassroom}
                                 />
+                                <button
+                                    onClick={() => setShowExcelImport(true)}
+                                    className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl font-medium text-sm border border-white/10"
+                                >
+                                    <FileSpreadsheet className="w-4 h-4" />
+                                    นำเข้า Excel
+                                </button>
+                                <button
+                                    onClick={() => setShowBarcodePrint(filteredStudents)}
+                                    disabled={filteredStudents.length === 0}
+                                    className="flex items-center gap-2 px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-xl font-medium text-sm border border-amber-500/30 disabled:opacity-50"
+                                >
+                                    <BarcodeIcon className="w-4 h-4" />
+                                    พิมพ์บาร์โค้ด
+                                </button>
                                 {selectedStudentIds.size > 0 && (
-                                    <div className="flex items-center gap-3 px-4 py-2 bg-amber-500/10 border border-amber-500/20 rounded-xl">
+                                    <div className="flex items-center gap-3 px-4 py-2 bg-amber-500/10 border border-amber-500/20 rounded-xl flex-wrap">
                                         <span className="text-amber-500 text-sm font-bold">เลือกอยู่ {selectedStudentIds.size} คน</span>
                                         <button onClick={() => setShowBulkPointsModal(true)} className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-900 rounded-lg text-xs font-bold transition-all">
                                             ให้แต้มหลายคน
                                         </button>
                                         <button onClick={() => setShowBehaviorModal(true)} className="px-3 py-1.5 bg-blue-500 hover:bg-blue-400 text-white rounded-lg text-xs font-bold transition-all">
                                             บันทึกพฤติกรรม
+                                        </button>
+                                        <button
+                                            onClick={async () => {
+                                                if (!window.confirm(`ต้องการลบนักเรียนที่เลือก ${selectedStudentIds.size} คน จริงหรือไม่?`)) return
+                                                const ids = Array.from(selectedStudentIds)
+                                                try {
+                                                    for (const id of ids) {
+                                                        await deleteStudent(id)
+                                                    }
+                                                    setStudents(prev => prev.filter(s => !ids.includes(s.id)))
+                                                    setSelectedStudentIds(new Set())
+                                                    if (showStudentDetail && ids.includes(showStudentDetail.id)) setShowStudentDetail(null)
+                                                } catch (e) {
+                                                    alert(e?.message || 'ลบไม่สำเร็จ')
+                                                }
+                                            }}
+                                            className="px-3 py-1.5 bg-red-500 hover:bg-red-400 text-white rounded-lg text-xs font-bold transition-all"
+                                        >
+                                            ลบที่เลือก
                                         </button>
                                         <button onClick={() => setSelectedStudentIds(new Set())} className="text-white/40 hover:text-white text-xs transition-colors">
                                             ล้างที่เลือก
@@ -986,6 +1396,10 @@ export default function TeacherDashboard() {
                                     onSelectionChange={setSelectedStudentIds}
                                     onQuickPoints={handleQuickPoints}
                                     onStudentClick={(student) => setShowStudentDetail(student)}
+                                    onDeleteStudent={(student) => {
+                                        handleDeleteStudent(student.id, student.name)
+                                        if (showStudentDetail?.id === student.id) setShowStudentDetail(null)
+                                    }}
                                 />
                             </div>
                         </>
@@ -1007,9 +1421,13 @@ export default function TeacherDashboard() {
                                     <tbody className="divide-y divide-white/5">
                                         {filteredCharacters.map(c => (
                                             <tr key={c.id} className="hover:bg-white/[0.02] transition-colors group">
-                                                <td className="p-6 w-24">
-                                                    <div className="w-12 h-16 bg-slate-800 rounded-lg ring-1 ring-white/10 overflow-hidden group-hover:ring-amber-500/50 transition-all">
-                                                        <img src={c.imageUrl} alt={c.name} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all" />
+                                                <td className="p-6 w-28">
+                                                    <div className="w-20 aspect-card max-h-28 bg-slate-800 rounded-lg ring-1 ring-white/10 overflow-hidden group-hover:ring-amber-500/50 transition-all">
+                                                        {c.imageUrl ? (
+                                                            <img src={c.imageUrl} alt={c.name} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all" />
+                                                        ) : (
+                                                            <div className="w-full h-full flex items-center justify-center text-white/30 text-xs">ไม่มีรูป</div>
+                                                        )}
                                                     </div>
                                                 </td>
                                                 <td className="p-6">
@@ -1045,6 +1463,9 @@ export default function TeacherDashboard() {
                                     </tbody>
                                 </table>
                             </div>
+                            {characters.length === 0 && (
+                                <p className="text-white/40 py-6 text-center">ยังไม่มีตัวละคร — ใช้ปุ่มด้านบนเพิ่มหรือนำเข้า Excel</p>
+                            )}
                         </div>
                     )}
 
@@ -1112,6 +1533,141 @@ export default function TeacherDashboard() {
                                     </tbody>
                                 </table>
                             </div>
+                            {banners.length === 0 && (
+                                <p className="text-white/40 py-6 text-center">ยังไม่มีแบนเนอร์ — กดปุ่ม &quot;สร้างแบนเนอร์ใหม่&quot; ด้านบน</p>
+                            )}
+                        </div>
+                    )}
+
+                    {activeTab === 'cardRequests' && (
+                        <div className="bg-slate-900/40 rounded-3xl border border-white/5 shadow-2xl overflow-hidden">
+                            <div className="p-4 border-b border-white/5 flex items-center justify-between">
+                                <p className="text-white/60 text-sm">คำขอนักเรียนใช้การ์ด R (แลกของ) / SR (เลื่อนส่งงาน) / SSR (ช่วยชีวิต) — อนุมัติหรือปฏิเสธด้านล่าง</p>
+                                <button type="button" onClick={() => getCardRedemptions().then(setCardRedemptions)} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white/60">
+                                    <RefreshCw className="w-5 h-5" />
+                                </button>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr className="bg-slate-900/80 text-white/30 text-[10px] uppercase tracking-widest border-b border-white/5">
+                                            <th className="p-4 font-medium">วันเวลา</th>
+                                            <th className="p-4 font-medium">นักเรียน</th>
+                                            <th className="p-4 font-medium">การ์ด</th>
+                                            <th className="p-4 font-medium">ประเภทการใช้</th>
+                                            <th className="p-4 font-medium">หมายเหตุ</th>
+                                            <th className="p-4 font-medium text-center">สถานะ</th>
+                                            <th className="p-4 font-medium text-right">ดำเนินการ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-white/5">
+                                        {cardRedemptions.map(r => (
+                                            <tr key={r.id} className="hover:bg-white/[0.02]">
+                                                <td className="p-4 font-mono text-xs text-white/50">{r.createdAt ? new Date(r.createdAt).toLocaleString('th-TH') : '—'}</td>
+                                                <td className="p-4 font-medium text-white">{r.studentName || r.studentId}</td>
+                                                <td className="p-4">
+                                                    <span className={`font-mono text-xs ${r.rarity === 5 ? 'text-amber-400' : r.rarity === 4 ? 'text-purple-400' : 'text-blue-400'}`}>
+                                                        {r.characterName || r.charId} ({r.rarity === 5 ? 'SSR' : r.rarity === 4 ? 'SR' : 'R'})
+                                                    </span>
+                                                </td>
+                                                <td className="p-4 text-white/70 text-sm">
+                                                    {r.type === 'exchange' && 'แลกปากกา/ยางลบ'}
+                                                    {r.type === 'extend' && 'เลื่อนส่งงาน 1 วัน'}
+                                                    {r.type === 'lifeline' && 'ช่วยชีวิต'}
+                                                </td>
+                                                <td className="p-4 text-white/50 text-sm max-w-[160px] truncate">{r.note || '—'}</td>
+                                                <td className="p-4 text-center">
+                                                    <span className={`px-2 py-0.5 rounded text-xs font-mono ${r.status === 'pending' ? 'bg-amber-500/20 text-amber-400' : r.status === 'approved' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                                                        {r.status === 'pending' ? 'รออนุมัติ' : r.status === 'approved' ? 'อนุมัติแล้ว' : 'ปฏิเสธ'}
+                                                    </span>
+                                                </td>
+                                                <td className="p-4 text-right">
+                                                    {r.status === 'pending' && (
+                                                        <div className="flex items-center justify-end gap-2">
+                                                            <button
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        await resolveCardRedemption(r.id, 'approved', user?.studentId || user?.name)
+                                                                        setCardRedemptions(prev => prev.map(x => x.id === r.id ? { ...x, status: 'approved' } : x))
+                                                                    } catch (e) { alert(e?.message) }
+                                                                }}
+                                                                className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30"
+                                                                title="อนุมัติ"
+                                                            >
+                                                                <CheckCircle2 className="w-5 h-5" />
+                                                            </button>
+                                                            <button
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        await resolveCardRedemption(r.id, 'rejected', user?.studentId || user?.name)
+                                                                        setCardRedemptions(prev => prev.map(x => x.id === r.id ? { ...x, status: 'rejected' } : x))
+                                                                    } catch (e) { alert(e?.message) }
+                                                                }}
+                                                                className="p-2 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30"
+                                                                title="ปฏิเสธ"
+                                                            >
+                                                                <XCircle className="w-5 h-5" />
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {cardRedemptions.length === 0 && (
+                                <p className="text-white/40 py-8 text-center">ยังไม่มีคำขอใช้การ์ด</p>
+                            )}
+                        </div>
+                    )}
+
+                    {activeTab === 'notifications' && (
+                        <div className="bg-slate-900/40 rounded-3xl border border-white/5 shadow-2xl overflow-hidden">
+                            <div className="p-4 border-b border-white/5 flex items-center justify-between">
+                                <p className="text-white/60 text-sm">คำขอใช้การ์ด 5★ จากนักเรียน — อนุมัติหรือปฏิเสธ</p>
+                                <button type="button" onClick={() => getRequests().then(setRequests)} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white/60">
+                                    <RefreshCw className="w-5 h-5" />
+                                </button>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr className="bg-slate-900/80 text-white/30 text-[10px] uppercase tracking-widest border-b border-white/5">
+                                            <th className="p-4 font-medium">วันเวลา</th>
+                                            <th className="p-4 font-medium">นักเรียน</th>
+                                            <th className="p-4 font-medium">การ์ด</th>
+                                            <th className="p-4 font-medium">Effect</th>
+                                            <th className="p-4 font-medium text-center">สถานะ</th>
+                                            <th className="p-4 font-medium text-right">ดำเนินการ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-white/5">
+                                        {requests.map((r) => (
+                                            <tr key={r.id} className="hover:bg-white/[0.02]">
+                                                <td className="p-4 font-mono text-xs text-white/50">{r.createdAt ? new Date(r.createdAt).toLocaleString('th-TH') : '—'}</td>
+                                                <td className="p-4 font-medium text-white">{r.studentName || r.studentId}</td>
+                                                <td className="p-4 text-white/80">{r.cardName || '—'}</td>
+                                                <td className="p-4 text-white/70 text-sm">{r.effect || '—'}</td>
+                                                <td className="p-4 text-center">
+                                                    <span className={`px-2 py-0.5 rounded text-xs font-mono ${r.status === 'pending' ? 'bg-amber-500/20 text-amber-400' : r.status === 'approved' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                                                        {r.status === 'pending' ? 'รออนุมัติ' : r.status === 'approved' ? 'อนุมัติแล้ว' : 'ปฏิเสธ'}
+                                                    </span>
+                                                </td>
+                                                <td className="p-4 text-right">
+                                                    {r.status === 'pending' && (
+                                                        <div className="flex items-center justify-end gap-2">
+                                                            <button onClick={async () => { try { await updateRequestStatus(r.id, 'approved'); setRequests(prev => prev.map(x => x.id === r.id ? { ...x, status: 'approved' } : x)); } catch (e) { alert(e?.message); } }} className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30" title="อนุมัติ"><CheckCircle2 className="w-5 h-5" /></button>
+                                                            <button onClick={async () => { try { await updateRequestStatus(r.id, 'rejected'); setRequests(prev => prev.map(x => x.id === r.id ? { ...x, status: 'rejected' } : x)); } catch (e) { alert(e?.message); } }} className="p-2 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30" title="ปฏิเสธ"><XCircle className="w-5 h-5" /></button>
+                                                        </div>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {requests.length === 0 && <p className="text-white/40 py-8 text-center">ยังไม่มีคำขอ</p>}
                         </div>
                     )}
 
@@ -1245,6 +1801,466 @@ export default function TeacherDashboard() {
                             </div>
                         </div>
                     )}
+
+                    {activeTab === 'games' && (
+                        <div className="space-y-6">
+                            <p className="text-white/60 text-sm mb-4">
+                                เพิ่มคำถามสำหรับเกมตอบคำถามรายวัน (นักเรียนเล่นได้วันละ 1 ครั้ง)
+                            </p>
+                            <div className="p-6 bg-slate-900/40 rounded-2xl border border-white/5 space-y-4">
+                                <h3 className="text-lg font-bold text-white">นำเข้าคำถามจากภายนอก</h3>
+                                <p className="text-white/50 text-xs">วางข้อความจาก Excel หรือข้อความที่คัดลอกมา — แต่ละบรรทัด = 1 คำถาม รูปแบบ: คำถาม &lt;Tab หรือ |&gt; ตัวเลือก1 &lt;Tab หรือ |&gt; ตัวเลือก2 &lt;Tab หรือ |&gt; ... &lt;Tab หรือ |&gt; เลขข้อที่ถูก (0, 1, 2, ...)</p>
+                                <form onSubmit={handleBulkQuizImport} className="flex flex-col gap-3">
+                                    <textarea
+                                        value={quizBulkPaste}
+                                        onChange={e => setQuizBulkPaste(e.target.value)}
+                                        placeholder={'12 × 12 = ?\t120\t144\t132\t1\nเมืองหลวงของไทย?\tเชียงใหม่\tกรุงเทพฯ\tนครราชสีมา\t1'}
+                                        rows={6}
+                                        className="w-full px-4 py-3 bg-slate-800 border border-white/10 rounded-xl text-white placeholder-white/30 font-mono text-sm resize-y"
+                                    />
+                                    <button type="submit" className="px-6 py-2 bg-indigo-500 hover:bg-indigo-400 text-white font-bold rounded-xl transition-all">
+                                        นำเข้าคำถาม
+                                    </button>
+                                </form>
+                            </div>
+                            <form onSubmit={handleAddQuizQuestion} className="p-6 bg-slate-900/40 rounded-2xl border border-white/5 space-y-4">
+                                <div>
+                                    <label className="block text-xs text-white/60 mb-1 uppercase">คำถาม</label>
+                                    <input
+                                        type="text"
+                                        value={quizForm.question}
+                                        onChange={e => setQuizForm(f => ({ ...f, question: e.target.value }))}
+                                        placeholder="เช่น 12 × 12 = ?"
+                                        className="w-full px-4 py-3 bg-slate-800 border border-white/10 rounded-xl text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs text-white/60 mb-1 uppercase">ตัวเลือก (ใส่คำตอบที่ถูกเป็นข้อใดข้อหนึ่ง)</label>
+                                    {quizForm.options.map((opt, i) => (
+                                        <div key={i} className="flex gap-2 mt-2">
+                                            <input
+                                                type="radio"
+                                                name="correctQuiz"
+                                                checked={quizForm.correctIndex === i}
+                                                onChange={() => setQuizForm(f => ({ ...f, correctIndex: i }))}
+                                                className="mt-2 accent-amber-500"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={opt}
+                                                onChange={e => {
+                                                    const next = [...quizForm.options]
+                                                    next[i] = e.target.value
+                                                    setQuizForm(f => ({ ...f, options: next }))
+                                                }}
+                                                placeholder={`ตัวเลือก ${i + 1}`}
+                                                className="flex-1 px-4 py-2 bg-slate-800 border border-white/10 rounded-lg text-white placeholder-white/30"
+                                            />
+                                        </div>
+                                    ))}
+                                    <button
+                                        type="button"
+                                        onClick={() => setQuizForm(f => ({ ...f, options: [...f.options, ''] }))}
+                                        className="mt-2 text-amber-500 text-sm font-bold"
+                                    >
+                                        + เพิ่มตัวเลือก
+                                    </button>
+                                </div>
+                                <div>
+                                    <label className="block text-xs text-white/60 mb-1 uppercase">หมวด (category)</label>
+                                    <select
+                                        value={quizForm.category}
+                                        onChange={e => setQuizForm(f => ({ ...f, category: e.target.value }))}
+                                        className="px-4 py-2 bg-slate-800 border border-white/10 rounded-lg text-white"
+                                    >
+                                        <option value="general">ทั่วไป</option>
+                                        <option value="math">คณิตศาสตร์</option>
+                                        <option value="science">วิทยาศาสตร์</option>
+                                        <option value="thai">ภาษาไทย</option>
+                                        <option value="english">ภาษาอังกฤษ</option>
+                                    </select>
+                                </div>
+                                <button type="submit" className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold rounded-xl transition-all">
+                                    เพิ่มคำถาม
+                                </button>
+                            </form>
+                            <div>
+                                <h3 className="text-lg font-bold text-white mb-3">คำถามทั้งหมด ({quizQuestions.length})</h3>
+                                <div className="space-y-2 max-h-[400px] overflow-y-auto">
+                                    {quizQuestions.length === 0 ? (
+                                        <p className="text-white/40 text-sm py-4">ยังไม่มีคำถาม — เพิ่มด้านบน</p>
+                                    ) : (
+                                        quizQuestions.map(q => (
+                                            <div key={q.id} className="flex items-start justify-between gap-4 p-4 bg-slate-900/40 rounded-xl border border-white/5">
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="font-medium text-white truncate">{q.question}</p>
+                                                    <p className="text-xs text-white/50 mt-1">หมวด: {q.category} · คำตอบที่ถูก: ข้อ {q.correctIndex + 1}</p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteQuizQuestion(q.id)}
+                                                    className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg shrink-0"
+                                                    title="ลบ"
+                                                >
+                                                    <Trash2 className="w-5 h-5" />
+                                                </button>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'quests' && (
+                        <div className="space-y-6">
+                            <p className="text-white/60 text-sm">จัดการภารกิจรายวัน/รายสัปดาห์/ครั้งเดียว — นักเรียนจะเห็นเฉพาะที่เปิดใช้งาน</p>
+                            <form onSubmit={handleAddQuest} className="p-6 bg-slate-900/40 rounded-2xl border border-white/5 space-y-4">
+                                <h3 className="text-lg font-bold text-white mb-2">เพิ่มภารกิจ</h3>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">ชื่อภารกิจ</label>
+                                        <input type="text" value={questForm.name} onChange={e => setQuestForm(f => ({ ...f, name: e.target.value }))} placeholder="เช่น Good Morning" className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white placeholder-white/30" required />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">คำอธิบาย</label>
+                                        <input type="text" value={questForm.description} onChange={e => setQuestForm(f => ({ ...f, description: e.target.value }))} placeholder="เช่น Log in to Classroom Legends" className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white placeholder-white/30" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">ประเภท</label>
+                                        <select value={questForm.type} onChange={e => setQuestForm(f => ({ ...f, type: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white">
+                                            <option value="daily">รายวัน (daily)</option>
+                                            <option value="weekly">รายสัปดาห์ (weekly)</option>
+                                            <option value="onetime">ครั้งเดียว (onetime)</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">เงื่อนไข (requirement)</label>
+                                        <select value={questForm.requirementType} onChange={e => setQuestForm(f => ({ ...f, requirementType: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white">
+                                            <option value="login">เข้าสู่ระบบ (login)</option>
+                                            <option value="pull">สุ่มกาชา (pull)</option>
+                                            <option value="pull_ten">สุ่ม 10 ครั้ง (pull_ten)</option>
+                                            <option value="earn_points">ได้คะแนน (earn_points)</option>
+                                            <option value="collect_characters">เก็บตัวละคร (collect_characters)</option>
+                                            <option value="collect_rarity">เก็บตามความหายาก (collect_rarity)</option>
+                                            <option value="login_days">เข้าสู่ระบบ N วัน (login_days)</option>
+                                            <option value="register">ลงทะเบียน (register)</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">จำนวน (count)</label>
+                                        <input type="number" min={1} value={questForm.requirementCount} onChange={e => setQuestForm(f => ({ ...f, requirementCount: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white" />
+                                    </div>
+                                    {questForm.requirementType === 'collect_rarity' && (
+                                        <div>
+                                            <label className="block text-xs text-white/60 mb-1 uppercase">ความหายาก (rarity)</label>
+                                            <select value={questForm.requirementRarity} onChange={e => setQuestForm(f => ({ ...f, requirementRarity: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white">
+                                                <option value={3}>3★</option>
+                                                <option value={4}>4★</option>
+                                                <option value={5}>5★</option>
+                                            </select>
+                                        </div>
+                                    )}
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">รางวัลชนิด</label>
+                                        <select value={questForm.rewardType} onChange={e => setQuestForm(f => ({ ...f, rewardType: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white">
+                                            <option value="points">คะแนน (points)</option>
+                                            <option value="stardust">เศษดาว (stardust)</option>
+                                            <option value="ticket">ตั๋ว (ticket)</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">จำนวนรางวัล</label>
+                                        <input type="number" min={0} value={questForm.rewardValue} onChange={e => setQuestForm(f => ({ ...f, rewardValue: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">ลำดับ (sortOrder)</label>
+                                        <input type="number" min={0} value={questForm.sortOrder} onChange={e => setQuestForm(f => ({ ...f, sortOrder: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white" />
+                                    </div>
+                                    <div className="flex items-center gap-4">
+                                        <label className="flex items-center gap-2 text-white/80 cursor-pointer">
+                                            <input type="checkbox" checked={questForm.isActive} onChange={e => setQuestForm(f => ({ ...f, isActive: e.target.checked }))} className="accent-amber-500" />
+                                            เปิดใช้งาน
+                                        </label>
+                                        <label className="flex items-center gap-2 text-white/80 cursor-pointer">
+                                            <input type="checkbox" checked={questForm.isClaimable} onChange={e => setQuestForm(f => ({ ...f, isClaimable: e.target.checked }))} className="accent-amber-500" />
+                                            รับรางวัลอัตโนมัติ
+                                        </label>
+                                    </div>
+                                </div>
+                                <button type="submit" className="px-6 py-2 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold rounded-xl transition-all">เพิ่มภารกิจ</button>
+                            </form>
+                            <div className="overflow-x-auto rounded-xl border border-white/5 bg-slate-900/40">
+                                <table className="w-full text-left text-sm">
+                                    <thead>
+                                        <tr className="border-b border-white/5 text-white/50 text-xs uppercase">
+                                            <th className="p-4">ชื่อ</th>
+                                            <th className="p-4">ประเภท</th>
+                                            <th className="p-4">รางวัล</th>
+                                            <th className="p-4">สถานะ</th>
+                                            <th className="p-4 w-20"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {quests.map(q => (
+                                            <tr key={q.id} className="border-b border-white/5">
+                                                <td className="p-4 font-medium text-white">{q.name}</td>
+                                                <td className="p-4 text-white/60">{q.type}</td>
+                                                <td className="p-4">{q.rewardValue} {q.rewardType}</td>
+                                                <td className="p-4">{q.isActive ? <span className="text-emerald-400">เปิด</span> : <span className="text-white/40">ปิด</span>}</td>
+                                                <td className="p-4">
+                                                    <button onClick={async () => { if (confirm('ลบภารกิจนี้?')) { await deleteQuest(q.id); setQuests(prev => prev.filter(x => x.id !== q.id)) } }} className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg">
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {quests.length === 0 && <p className="text-white/40 py-4">ยังไม่มีภารกิจ — ใช้สคริปต์ seed หรือเพิ่มจากแอปภายหลัง</p>}
+                        </div>
+                    )}
+
+                    {activeTab === 'shop' && (
+                        <div className="space-y-6">
+                            <p className="text-white/60 text-sm">จัดการสินค้าในร้าน — นักเรียนใช้เศษดาว (stardust) แลก</p>
+                            <form onSubmit={handleAddShopItem} className="p-6 bg-slate-900/40 rounded-2xl border border-white/5 space-y-4">
+                                <h3 className="text-lg font-bold text-white mb-2">เพิ่มสินค้า</h3>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">ชื่อสินค้า</label>
+                                        <input type="text" value={shopForm.name} onChange={e => setShopForm(f => ({ ...f, name: e.target.value }))} placeholder="เช่น Single Pull Ticket" className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white placeholder-white/30" required />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">คำอธิบาย</label>
+                                        <input type="text" value={shopForm.description} onChange={e => setShopForm(f => ({ ...f, description: e.target.value }))} placeholder="เช่น ตั๋วสุ่ม 1 ครั้ง" className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white placeholder-white/30" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">ราคา (cost)</label>
+                                        <input type="number" min={0} value={shopForm.cost} onChange={e => setShopForm(f => ({ ...f, cost: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">ใช้จ่ายด้วย (costType)</label>
+                                        <select value={shopForm.costType} onChange={e => setShopForm(f => ({ ...f, costType: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white">
+                                            <option value="stardust">เศษดาว (stardust)</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">ประเภทสินค้า (type)</label>
+                                        <select value={shopForm.type} onChange={e => setShopForm(f => ({ ...f, type: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white">
+                                            <option value="gacha_ticket">ตั๋วกาชา (gacha_ticket)</option>
+                                            <option value="character_selector">ตัวเลือกตัวละคร (character_selector)</option>
+                                            <option value="pity_shield">โล่ pity (pity_shield)</option>
+                                            <option value="double_points">คะแนนสองเท่า (double_points)</option>
+                                            <option value="luck_boost">เพิ่มโชค (luck_boost)</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">ไอคอน (emoji)</label>
+                                        <input type="text" value={shopForm.icon} onChange={e => setShopForm(f => ({ ...f, icon: e.target.value }))} placeholder="🎫" className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-white/60 mb-1 uppercase">สต็อก (-1 = ไม่จำกัด)</label>
+                                        <input type="number" min={-1} value={shopForm.stock === -1 ? '' : shopForm.stock} onChange={e => setShopForm(f => ({ ...f, stock: e.target.value === '' ? -1 : parseInt(e.target.value, 10) || 0 }))} placeholder="-1" className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white" />
+                                    </div>
+                                    {shopForm.type === 'double_points' && (
+                                        <div>
+                                            <label className="block text-xs text-white/60 mb-1 uppercase">ระยะเวลา (ชม.)</label>
+                                            <input type="number" min={1} value={shopForm.duration} onChange={e => setShopForm(f => ({ ...f, duration: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white" />
+                                        </div>
+                                    )}
+                                    {shopForm.type === 'character_selector' && (
+                                        <div>
+                                            <label className="block text-xs text-white/60 mb-1 uppercase">ความหายาก (rarity)</label>
+                                            <select value={shopForm.rarity} onChange={e => setShopForm(f => ({ ...f, rarity: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white">
+                                                <option value={3}>3★</option>
+                                                <option value={4}>4★</option>
+                                                <option value={5}>5★</option>
+                                            </select>
+                                        </div>
+                                    )}
+                                    {shopForm.type === 'gacha_ticket' && (
+                                        <div>
+                                            <label className="block text-xs text-white/60 mb-1 uppercase">จำนวนครั้งสุ่ม (pulls)</label>
+                                            <input type="number" min={1} value={shopForm.pulls} onChange={e => setShopForm(f => ({ ...f, pulls: e.target.value }))} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white" />
+                                        </div>
+                                    )}
+                                </div>
+                                <button type="submit" className="px-6 py-2 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold rounded-xl transition-all">เพิ่มสินค้า</button>
+                            </form>
+                            <div className="overflow-x-auto rounded-xl border border-white/5 bg-slate-900/40">
+                                <table className="w-full text-left text-sm">
+                                    <thead>
+                                        <tr className="border-b border-white/5 text-white/50 text-xs uppercase">
+                                            <th className="p-4">ไอคอน / ชื่อ</th>
+                                            <th className="p-4">ราคา</th>
+                                            <th className="p-4">ประเภท</th>
+                                            <th className="p-4 w-20"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {shopItems.map(item => (
+                                            <tr key={item.id} className="border-b border-white/5">
+                                                <td className="p-4">
+                                                    <span className="text-2xl mr-2">{item.icon || '🎁'}</span>
+                                                    <span className="font-medium text-white">{item.name}</span>
+                                                </td>
+                                                <td className="p-4 text-amber-400">{item.cost} {item.costType}</td>
+                                                <td className="p-4 text-white/60">{item.type}</td>
+                                                <td className="p-4">
+                                                    <button onClick={async () => { if (confirm('ลบสินค้านี้?')) { await deleteShopItem(item.id); setShopItems(prev => prev.filter(x => x.id !== item.id)) } }} className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg">
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {shopItems.length === 0 && <p className="text-white/40 py-4">ยังไม่มีสินค้า — ใช้สคริปต์ seed หรือเพิ่มจากแอปภายหลัง</p>}
+                        </div>
+                    )}
+
+                    {activeTab === 'announcements' && (
+                        <div className="space-y-6">
+                            <p className="text-white/60 text-sm">โพสต์ประกาศสั้น — นักเรียนจะเห็นประกาศล่าสุดที่เปิดใช้งานบนโฮมหรือแถบด้านบน</p>
+                            <form onSubmit={handleAddAnnouncement} className="p-6 bg-slate-900/40 rounded-2xl border border-white/5 space-y-4">
+                                <h3 className="text-lg font-bold text-white mb-2">เพิ่มประกาศ</h3>
+                                <div>
+                                    <label className="block text-xs text-white/60 mb-1 uppercase">หัวข้อ</label>
+                                    <input type="text" value={announcementForm.title} onChange={e => setAnnouncementForm(f => ({ ...f, title: e.target.value }))} placeholder="เช่น กิจกรรมพิเศษวันศุกร์" className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white placeholder-white/30" required />
+                                </div>
+                                <div>
+                                    <label className="block text-xs text-white/60 mb-1 uppercase">เนื้อหา</label>
+                                    <textarea value={announcementForm.body} onChange={e => setAnnouncementForm(f => ({ ...f, body: e.target.value }))} placeholder="รายละเอียดสั้นๆ" rows={3} className="w-full px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white placeholder-white/30 resize-none" />
+                                </div>
+                                <label className="flex items-center gap-2 text-white/80 cursor-pointer">
+                                    <input type="checkbox" checked={announcementForm.isActive} onChange={e => setAnnouncementForm(f => ({ ...f, isActive: e.target.checked }))} className="accent-amber-500" />
+                                    แสดงให้นักเรียนเห็น
+                                </label>
+                                <button type="submit" className="px-6 py-2 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold rounded-xl transition-all">โพสต์ประกาศ</button>
+                            </form>
+                            <div className="overflow-x-auto rounded-xl border border-white/5 bg-slate-900/40">
+                                <table className="w-full text-left text-sm">
+                                    <thead>
+                                        <tr className="border-b border-white/5 text-white/50 text-xs uppercase">
+                                            <th className="p-4">หัวข้อ</th>
+                                            <th className="p-4">สถานะ</th>
+                                            <th className="p-4 w-20"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {announcements.map(a => (
+                                            <tr key={a.id} className="border-b border-white/5">
+                                                <td className="p-4 font-medium text-white">{a.title}</td>
+                                                <td className="p-4">{a.isActive !== false ? <span className="text-emerald-400">แสดง</span> : <span className="text-white/40">ปิด</span>}</td>
+                                                <td className="p-4 flex gap-2">
+                                                    <button onClick={async () => { const on = !(a.isActive !== false); await updateAnnouncement(a.id, { isActive: on }); setAnnouncements(prev => prev.map(x => x.id === a.id ? { ...x, isActive: on } : x)) }} className="p-2 text-amber-400 hover:bg-amber-500/10 rounded-lg" title={a.isActive !== false ? 'ปิดการแสดง' : 'เปิดแสดง'}>
+                                                        <Power className="w-4 h-4" />
+                                                    </button>
+                                                    <button onClick={async () => { if (confirm('ลบประกาศนี้?')) { await deleteAnnouncement(a.id); setAnnouncements(prev => prev.filter(x => x.id !== a.id)) } }} className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg">
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {announcements.length === 0 && <p className="text-white/40 py-4">ยังไม่มีประกาศ</p>}
+                        </div>
+                    )}
+
+                    {activeTab === 'admin' && (
+                        <div className="space-y-6">
+                            <p className="text-white/60 text-sm">เพิ่มแอดมินได้สองวิธี: ใส่รหัสด้านล่าง หรือเลือกจากรายชื่อนักเรียน/ผู้ใช้แล้วกด &quot;ตั้งเป็นแอดมิน&quot;</p>
+                            <form onSubmit={handleAddAdmin} className="p-6 bg-slate-900/40 rounded-2xl border border-white/5 flex flex-wrap items-end gap-4">
+                                <div>
+                                    <label className="block text-xs text-white/60 mb-1 uppercase">รหัสแอดมิน (เช่น T002)</label>
+                                    <input type="text" value={adminFormId} onChange={e => setAdminFormId(e.target.value)} placeholder="T002" className="w-40 px-4 py-2 bg-slate-800 border border-white/10 rounded-xl text-white placeholder-white/30 uppercase" />
+                                </div>
+                                <button type="submit" className="px-6 py-2 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold rounded-xl transition-all">เพิ่มแอดมิน</button>
+                            </form>
+
+                            <div>
+                                <h3 className="text-lg font-bold text-white mb-3">ตั้งเป็นแอดมินจากรายชื่อนักเรียน</h3>
+                                <div className="overflow-x-auto rounded-xl border border-white/5 bg-slate-900/40">
+                                    <table className="w-full text-left text-sm">
+                                        <thead>
+                                            <tr className="border-b border-white/5 text-white/50 text-xs uppercase">
+                                                <th className="p-4">ชื่อ</th>
+                                                <th className="p-4">รหัส</th>
+                                                <th className="p-4">ห้อง</th>
+                                                <th className="p-4">สถานะ</th>
+                                                <th className="p-4 text-right">ดำเนินการ</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {filteredStudents.map((s) => {
+                                                const sid = s.studentId || s.id
+                                                const isAdmin = sid === 'T001' || teachersList.some((t) => (t.id || t.teacherId) === sid)
+                                                return (
+                                                    <tr key={s.id} className="border-b border-white/5">
+                                                        <td className="p-4 font-medium text-white">{s.name}</td>
+                                                        <td className="p-4 font-mono text-white/80">{sid}</td>
+                                                        <td className="p-4 text-white/60">{s.classroom || '-'}</td>
+                                                        <td className="p-4">{isAdmin ? <span className="text-amber-400 font-medium">แอดมิน</span> : <span className="text-white/40">นักเรียน</span>}</td>
+                                                        <td className="p-4 text-right">
+                                                            {sid === 'T001' ? (
+                                                                <span className="text-white/40 text-xs">ครูหลัก</span>
+                                                            ) : isAdmin ? (
+                                                                <button type="button" onClick={async () => { if (confirm(`ถอดสิทธิ์แอดมิน "${s.name}"?`)) { await deleteTeacher(sid); setTeachersList(prev => prev.filter((t) => (t.id || t.teacherId) !== sid)) } }} className="px-3 py-1.5 text-red-400 hover:bg-red-500/10 rounded-lg text-xs font-medium">
+                                                                    ถอดสิทธิ์แอดมิน
+                                                                </button>
+                                                            ) : (
+                                                                <button type="button" onClick={async () => { try { await addTeacher(sid, s.name); const list = await getTeachers(); setTeachersList(list) } catch (err) { alert(err?.message || 'ตั้งเป็นแอดมินไม่สำเร็จ') } }} className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-lg text-xs font-medium border border-amber-500/30">
+                                                                    ตั้งเป็นแอดมิน
+                                                                </button>
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                )
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                {filteredStudents.length === 0 && <p className="text-white/40 py-4">ไม่มีรายชื่อนักเรียน (ลองเลือกห้องหรือโหลดข้อมูลใหม่)</p>}
+                            </div>
+
+                            <h3 className="text-lg font-bold text-white mb-3">รายการแอดมินปัจจุบัน</h3>
+                            <div className="overflow-x-auto rounded-xl border border-white/5 bg-slate-900/40">
+                                <table className="w-full text-left text-sm">
+                                    <thead>
+                                        <tr className="border-b border-white/5 text-white/50 text-xs uppercase">
+                                            <th className="p-4">รหัส</th>
+                                            <th className="p-4">ชื่อ</th>
+                                            <th className="p-4 w-20"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr className="border-b border-white/5">
+                                            <td className="p-4 font-mono font-bold text-amber-400">T001</td>
+                                            <td className="p-4 text-white/60">ครูหลัก (ไม่สามารถลบได้)</td>
+                                            <td className="p-4"></td>
+                                        </tr>
+                                        {teachersList.filter((t) => (t.id || t.teacherId) !== 'T001').map((t) => (
+                                            <tr key={t.id || t.teacherId} className="border-b border-white/5">
+                                                <td className="p-4 font-mono text-white">{t.id || t.teacherId}</td>
+                                                <td className="p-4 text-white/60">{t.name || '-'}</td>
+                                                <td className="p-4">
+                                                    <button onClick={async () => { if (confirm('ลบสิทธิ์แอดมินนี้?')) { await deleteTeacher(t.id || t.teacherId); setTeachersList(prev => prev.filter(x => (x.id || x.teacherId) !== (t.id || t.teacherId))) } }} className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg">
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
                 </main>
             </div>
 
@@ -1276,13 +2292,42 @@ export default function TeacherDashboard() {
                     setSelectedStudentIds(new Set([student.id]))
                     setShowBulkPointsModal(true)
                 }}
-                onLogBehavior={(student) => {
-                    setShowBehaviorModal(true)
+                onLogBehavior={() => setShowBehaviorModal(true)}
+                onGenerateQR={(docId) => {
+                    const s = students.find(s => s.id === docId)
+                    if (s) setShowQRGenerator({ student: s })
                 }}
-                onGenerateQR={(studentId) => {
-                    const student = students.find(s => s.studentId === studentId)
-                    if (student) setShowQRGenerator({ student })
+                onSetPassword={async (docId, newPassword) => {
+                    await updateStudentPassword(docId, newPassword)
+                    loadData()
                 }}
+                onPrintBarcode={(student) => setShowBarcodePrint([student])}
+                onDeleteStudent={(student) => {
+                    handleDeleteStudent(student.id, student.name)
+                    setShowStudentDetail(null)
+                }}
+                onProfileUpdated={(updated) => {
+                    setStudents(prev => prev.map(s => s.id === updated.id ? { ...s, ...updated } : s))
+                    setShowStudentDetail(prev => prev?.id === updated.id ? { ...prev, ...updated } : prev)
+                }}
+            />
+
+            <StudentExcelImport
+                isOpen={showExcelImport}
+                onClose={() => setShowExcelImport(false)}
+                onSuccess={() => { setShowExcelImport(false); loadData() }}
+            />
+
+            <BarcodePrintModal
+                isOpen={Array.isArray(showBarcodePrint) && showBarcodePrint.length > 0}
+                onClose={() => setShowBarcodePrint(null)}
+                students={showBarcodePrint || []}
+            />
+
+            <CharacterExcelImport
+                isOpen={showCharacterImport}
+                onClose={() => setShowCharacterImport(false)}
+                onSuccess={() => { setShowCharacterImport(false); loadData() }}
             />
 
             {showQRGenerator && (

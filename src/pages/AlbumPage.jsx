@@ -131,14 +131,39 @@ export default function AlbumPage() {
     <CyberpunkLayout>
       <Navbar />
       <main className="pt-16 md:pt-24 pb-24 md:pb-12 px-3 sm:px-4 max-w-7xl mx-auto">
-        {/* Header */}
+        {/* Header + Collection % */}
         <header className="mb-8 border-b border-white/10 pb-4">
           <h1 className="text-4xl font-display font-bold text-white mb-2 glitch" data-text="สมุดสะสมตัวละคร">
             สมุดสะสมตัวละคร
           </h1>
-          <p className="font-mono text-neon-pink text-xs tracking-widest">
+          <p className="font-mono text-neon-pink text-xs tracking-widest mb-4">
             // ตัวละครทั้งหมด: {albumData?.progress?.collected || 0} / {albumData?.progress?.total || 0}
           </p>
+          {albumData?.progress && albumData.progress.total > 0 && (
+            <div className="flex flex-wrap items-center gap-6 p-4 rounded-xl bg-cyber-dark/50 border border-neon-pink/20">
+              <div className="flex items-center gap-3">
+                <div className="relative w-16 h-16 rounded-full border-2 border-neon-pink/40 flex items-center justify-center bg-cyber-black/80">
+                  <span className="text-2xl font-bold text-neon-pink font-mono">
+                    {albumData.progress.percentage}%
+                  </span>
+                </div>
+                <div>
+                  <p className="text-white font-display font-bold uppercase tracking-wider">ความคืบหน้าการสะสม</p>
+                  <p className="text-white/50 font-mono text-sm">
+                    เก็บได้ {albumData.progress.collected} / {albumData.progress.total} ตัว
+                  </p>
+                </div>
+              </div>
+              <div className="flex-1 min-w-[120px] h-3 bg-cyber-black rounded-full overflow-hidden border border-white/10">
+                <motion.div
+                  className="h-full bg-gradient-to-r from-neon-pink to-neon-purple"
+                  initial={{ width: 0 }}
+                  animate={{ width: `${albumData.progress.percentage}%` }}
+                  transition={{ duration: 0.6 }}
+                />
+              </div>
+            </div>
+          )}
         </header>
 
         {/* Loading State */}

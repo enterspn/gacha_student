@@ -14,7 +14,7 @@ export default function AlbumGrid({
 
   const rarityColor = (rarity) => {
     switch (rarity) {
-      case 5: return 'from-yellow-500/20 to-amber-500/20 border-yellow-500/50'
+      case 5: return 'from-red-500/20 to-red-600/20 border-red-500' // ตัวหายาก กรอบแดง
       case 4: return 'from-purple-500/20 to-pink-500/20 border-purple-500/50'
       case 3: return 'from-blue-500/20 to-cyan-500/20 border-blue-500/50'
       default: return 'from-gray-500/20 to-gray-600/20 border-gray-500/50'
@@ -23,7 +23,7 @@ export default function AlbumGrid({
 
   const rarityGlow = (rarity) => {
     switch (rarity) {
-      case 5: return 'shadow-[0_0_20px_rgba(234,179,8,0.5)]'
+      case 5: return 'shadow-[0_0_25px_rgba(239,68,68,0.6)]'
       case 4: return 'shadow-[0_0_20px_rgba(168,85,247,0.5)]'
       case 3: return 'shadow-[0_0_20px_rgba(59,130,246,0.5)]'
       default: return ''
@@ -56,7 +56,7 @@ export default function AlbumGrid({
         onMouseLeave={() => setHoveredId(null)}
         onClick={() => onCharacterClick?.(character)}
         className={`
-          relative aspect-[3/4] rounded-lg overflow-hidden cursor-pointer
+          relative aspect-card rounded-lg overflow-hidden cursor-pointer
           border-2 transition-all duration-300
           ${character.isCollected
             ? rarityColor(character.rarity)
@@ -108,7 +108,7 @@ export default function AlbumGrid({
             <div className="absolute top-2 right-2">
               <div className={`
                 px-2 py-1 rounded text-xs font-bold
-                ${character.rarity === 5 ? 'bg-yellow-500/80 text-black' : ''}
+                ${character.rarity === 5 ? 'bg-red-500/80 text-white' : ''}
                 ${character.rarity === 4 ? 'bg-purple-500/80 text-white' : ''}
                 ${character.rarity === 3 ? 'bg-blue-500/80 text-white' : ''}
               `}>

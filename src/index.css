@@ -2,6 +2,10 @@
 @import "tailwindcss/components";
 @import "tailwindcss/utilities";
 
+html {
+  overflow-x: hidden;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -13,6 +17,23 @@ body {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* เลเยอร์และ responsive: เนื้อหาหลักพอดีทุกหน้าจอ */
+.page-main {
+  width: 100%;
+  max-width: 100%;
+  min-height: 0;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.safe-area-top {
+  padding-top: max(env(safe-area-inset-top), 0px);
+}
+
+.safe-area-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 0px);
 }
 
 /* Custom Scrollbar */
@@ -156,4 +177,109 @@ body {
 }
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ========== Solo Leveling Style ========== */
+:root {
+  --solo-bg: #030712;
+  --solo-panel: rgba(6, 12, 28, 0.92);
+  --solo-neon: #38bdf8;
+  --solo-neon-strong: #7dd3fc;
+  --solo-border-glow: rgba(56, 189, 248, 0.6);
+  --solo-glitch-cyan: #22d3ee;
+  --solo-glitch-magenta: #e879f9;
+}
+
+/* Circuit / tech line background */
+.solo-circuit-bg {
+  background-color: var(--solo-bg);
+  background-image:
+    linear-gradient(180deg, transparent 0%, rgba(56, 189, 248, 0.03) 50%, transparent 100%),
+    repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(56, 189, 248, 0.02) 2px,
+      rgba(56, 189, 248, 0.02) 4px
+    );
+}
+
+/* Holographic / glowing border (Solo Leveling pop-up style) */
+.solo-panel-border {
+  position: relative;
+  background: var(--solo-panel);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px rgba(56, 189, 248, 0.3),
+    0 0 20px rgba(56, 189, 248, 0.15),
+    inset 0 0 60px rgba(0, 0, 0, 0.5);
+}
+
+.solo-panel-border::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 14px;
+  padding: 2px;
+  background: linear-gradient(135deg, var(--solo-glitch-cyan), transparent 30%, transparent 70%, var(--solo-glitch-magenta));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* Notification title bar (NOTIFICATION + ! icon) */
+.solo-notification-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.08) 0%, transparent 100%);
+  border-radius: 12px 12px 0 0;
+}
+
+.solo-notification-title .solo-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--solo-neon), var(--solo-neon-strong));
+  box-shadow: 0 0 15px var(--solo-border-glow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #0c1222;
+  font-weight: 800;
+  font-size: 1.25rem;
+}
+
+.solo-notification-title .solo-label {
+  font-family: 'Share Tech Mono', 'Rajdhani', monospace;
+  font-weight: 700;
+  font-size: 1.1rem;
+  letter-spacing: 0.25em;
+  color: var(--solo-neon-strong);
+  text-shadow: 0 0 10px var(--solo-border-glow);
+}
+
+/* Highlight keyword (e.g. "Player") */
+.solo-highlight {
+  color: var(--solo-neon-strong);
+  font-weight: 700;
+  text-shadow: 0 0 12px var(--solo-border-glow);
+}
+
+/* Solo-style card glow */
+.solo-card-glow {
+  box-shadow:
+    0 0 0 1px rgba(56, 189, 248, 0.2),
+    0 0 25px rgba(56, 189, 248, 0.12);
+}
+
+.solo-card-glow:hover {
+  box-shadow:
+    0 0 0 1px rgba(56, 189, 248, 0.4),
+    0 0 35px rgba(56, 189, 248, 0.25);
 }

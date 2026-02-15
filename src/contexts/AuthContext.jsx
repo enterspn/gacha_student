@@ -35,26 +35,16 @@ export function AuthProvider({ children }) {
         return { ok: false, message: 'ไม่พบรหัสนักเรียนในระบบ' }
       }
 
-      // If student has a password set, verify it
-      if (student.password && student.password !== pwd) {
-        return { ok: false, message: 'รหัสผ่านไม่ถูกต้อง' }
-      }
-
-      // If student has NO password set (legacy or just created without pwd), allow login?
-      // For security, if no password set, we might allow any password or force them to set one.
-      // But for now, let's assume all new users will register with password.
-      // If old user tries to login, maybe they need to register first?
-      if (!student.password) {
-        // Allow legacy login if no password set (or force them to register)
-        // For now, let's force them to register or contact admin if they can't login.
-        // But to keep old functionality working, maybe allow empty password if stored password is empty?
-        if (pwd !== '') {
-          // If they typed a password but none is stored, maybe update it? No, that's insecure.
-          // Let's just say "Account has no password set, please contact admin or register new account"
-          // Or just allow login if they use "empty" password?
-          // Actually, let's just proceed with login if no password is set on the account, 
-          // BUT if they provided a password, it's weird.
-          // Let's just allow login for now if no password stored.
+      // ถ้ามีรหัสผ่านในระบบ ต้องตรงเท่านั้น
+      if (student.password) {
+        if (student.password !== pwd) {
+          return { ok: false, message: 'รหัสผ่านไม่ถูกต้อง' }
+        }
+      } else {
+        // บัญชียังไม่มีรหัสผ่าน (สร้างโดยครู/seed) — ไม่อนุญาตให้ล็อกอินด้วยรหัสอะไรก็ได้
+        return {
+          ok: false,
+          message: 'บัญชีนี้ยังไม่ได้ตั้งรหัสผ่าน กรุณาติดต่อครูหรือผู้ดูแลระบบ'
         }
       }
 

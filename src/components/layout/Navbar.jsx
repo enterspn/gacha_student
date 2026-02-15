@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Trophy, BookOpen, ArrowLeftRight, ShoppingBag, Gamepad2, Menu, X, Home, User } from 'lucide-react'
+import { Trophy, BookOpen, ArrowLeftRight, ShoppingBag, Gamepad2, Menu, X, Home, User, BarChart3, Gift } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import LoginStreakBadge, { QuestNotificationBadge } from '../login/LoginStreakBadge'
-import { getStudentQuests, getDailyGameStatus } from '../../firebase/services'
+import { getStudentQuests, getDailyGameStatus, getTeachers } from '../../firebase/services'
 
 export default function Navbar() {
   const { user, logout } = useAuth()
@@ -13,6 +13,7 @@ export default function Navbar() {
   const [claimableQuests, setClaimableQuests] = useState(0)
   const [availableGames, setAvailableGames] = useState(0)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [teacherIds, setTeacherIds] = useState([])
 
   // Fetch claimable quests count and available games
   useEffect(() => {
@@ -42,6 +43,12 @@ export default function Navbar() {
     return () => clearInterval(interval)
   }, [user?.id])
 
+  // Load teacher/admin list to show "สำหรับครู" link
+  useEffect(() => {
+    if (!user) return
+    getTeachers().then((list) => setTeacherIds(list.map((t) => t.id || t.teacherId))).catch(() => {})
+  }, [user?.id])
+
   const handleLogout = () => {
     logout()
     navigate('/login')
@@ -55,11 +62,13 @@ export default function Navbar() {
     { to: '/games', icon: Gamepad2, label: 'เกม', badge: availableGames },
     { to: '/leaderboard', icon: Trophy, label: 'อันดับ' },
     { to: '/album', icon: BookOpen, label: 'อัลบั้ม' },
+    { to: '/use-card', icon: Gift, label: 'ใช้การ์ด' },
     { to: '/trading', icon: ArrowLeftRight, label: 'แลกเปลี่ยน' },
     { to: '/shop', icon: ShoppingBag, label: 'ร้านค้า' },
+    { to: '/stats', icon: BarChart3, label: 'สถิติ' },
     { to: '/profile', icon: User, label: 'โปรไฟล์' },
     { to: '/inventory', icon: BookOpen, label: 'คลังละคร' },
-    ...(user.studentId === 'T001' ? [{ to: '/teacher/dashboard', icon: null, label: 'สำหรับครู' }] : []),
+    ...((user.studentId === 'T001' || teacherIds.includes(user.studentId)) ? [{ to: '/teacher/dashboard', icon: null, label: 'สำหรับครู' }] : []),
   ] : []
 
   return (
@@ -149,7 +158,7 @@ export default function Navbar() {
                   <span className="text-white/60 group-hover:text-neon-blue text-sm uppercase tracking-wider">โปรไฟล์</span>
                 </Link>
                 <Link to="/inventory" className="text-white/70 hover:text-neon-pink text-sm uppercase tracking-wider">คลังละคร</Link>
-                {user.studentId === 'T001' && (
+                {(user.studentId === 'T001' || teacherIds.includes(user.studentId)) && (
                   <Link to="/teacher/dashboard" className="text-amber-400 hover:text-amber-300 font-bold text-sm uppercase tracking-wider">สำหรับครู</Link>
                 )}
                 <button onClick={handleLogout} className="text-white/50 hover:text-red-500 text-sm uppercase tracking-wider">ออกจากระบบ</button>

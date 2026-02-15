@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import Navbar from '../components/layout/Navbar'
 import CyberpunkLayout from '../components/layout/CyberpunkLayout'
 import BannerCard from '../components/banner/BannerCard'
 import { CyberCard, CyberButton } from '../components/ui/CyberComponents'
-import { getActiveBanners, getDailyGameStatus } from '../firebase/services'
+import { getActiveBanners, getDailyGameStatus, getLatestActiveAnnouncement } from '../firebase/services'
 import { useAuth } from '../contexts/AuthContext'
-import { Gamepad2, Brain, Sparkles } from 'lucide-react'
+import { Gamepad2, Brain, Sparkles, Megaphone, X } from 'lucide-react'
 
 export default function HomePage() {
   const { user } = useAuth()
@@ -16,6 +16,8 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [gameStatus, setGameStatus] = useState({})
+  const [announcement, setAnnouncement] = useState(null)
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false)
 
   useEffect(() => {
     setLoading(true)
@@ -23,11 +25,13 @@ export default function HomePage() {
 
     Promise.all([
       getActiveBanners(),
-      user?.id ? getDailyGameStatus(user.id) : Promise.resolve({})
+      user?.id ? getDailyGameStatus(user.id) : Promise.resolve({}),
+      getLatestActiveAnnouncement()
     ])
-      .then(([bannersData, gamesData]) => {
+      .then(([bannersData, gamesData, ann]) => {
         setBanners(bannersData)
         setGameStatus(gamesData)
+        setAnnouncement(ann || null)
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
@@ -40,6 +44,22 @@ export default function HomePage() {
     <CyberpunkLayout>
       <Navbar />
       <main className="pt-16 md:pt-24 pb-24 md:pb-12 px-3 sm:px-4 max-w-6xl mx-auto w-full flex-1">
+        {announcement && !announcementDismissed && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3"
+          >
+            <Megaphone className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="font-bold text-amber-400">{announcement.title}</p>
+              {announcement.body && <p className="text-white/80 text-sm mt-1">{announcement.body}</p>}
+            </div>
+            <button type="button" onClick={() => setAnnouncementDismissed(true)} className="p-1.5 text-white/50 hover:text-white rounded-lg shrink-0" aria-label="ปิด">
+              <X className="w-5 h-5" />
+            </button>
+          </motion.div>
+        )}
         <motion.div
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -54,6 +74,12 @@ export default function HomePage() {
           <p className="text-neon-blue font-mono text-xs sm:text-sm tracking-widest uppercase px-2">
             // เฉพาะผู้ที่มีสิทธิ์เข้าถึง // ใช้แต้มดาวเพื่อสุ่มตัวละคร
           </p>
+          <Link
+            to="/banners"
+            className="inline-block mt-3 text-white/50 hover:text-neon-pink font-mono text-xs uppercase tracking-wider border border-white/20 hover:border-neon-pink/50 px-4 py-2 rounded-lg transition-colors"
+          >
+            หรือเลือกตู้ตามธีม (Football / Anime / Famous)
+          </Link>
         </motion.div>
 
         {/* Loading state */}

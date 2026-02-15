@@ -5,6 +5,7 @@ import { updateShowcase } from '../../firebase/services'
 import { CyberButton } from '../ui/CyberComponents'
 
 export default function ProfileShowcase({
+  studentDocId,
   showcase = [],
   allCharacters = [],
   isOwnProfile = false,
@@ -27,8 +28,9 @@ export default function ProfileShowcase({
   }
 
   const handleRemove = async (index) => {
+    if (!studentDocId) return
     const newShowcase = showcase.filter((_, i) => i !== index)
-    await updateShowcase(newShowcase)
+    await updateShowcase(studentDocId, newShowcase)
     onShowcaseChange?.(newShowcase)
   }
 
@@ -52,7 +54,7 @@ export default function ProfileShowcase({
       newShowcase = [...showcase, character.id].slice(0, MAX_SLOTS)
     }
 
-    await updateShowcase(newShowcase)
+    if (studentDocId) await updateShowcase(studentDocId, newShowcase)
     onShowcaseChange?.(newShowcase)
     setSelectedSlot(null)
   }

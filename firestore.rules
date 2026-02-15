@@ -3,17 +3,17 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // อนุญาตให้อ่าน/เขียน students (สำหรับล็อกอินและสร้างบัญชีใหม่)
+    // อนุญาตให้อ่าน/เขียน students (สำหรับล็อกอิน สร้างบัญชี ครูลบนักเรียน)
     match /students/{studentId} {
       allow read: if true;
       allow create: if true;
       allow update: if true;
-      allow delete: if false;
+      allow delete: if true;
     }
-    // อนุญาตให้อ่าน characters (สำหรับ Gacha และ Inventory)
+    // อนุญาตให้อ่าน/เขียน characters (ครูจัดการจาก Teacher Dashboard)
     match /characters/{charId} {
       allow read: if true;
-      allow write: if false;
+      allow create, update, delete: if true;
     }
     // อนุญาตให้อ่าน/เขียน banners (สำหรับ Banner System)
     match /banners/{bannerId} {
@@ -25,15 +25,13 @@ service cloud.firestore {
       allow read: if true;
       allow write: if true;
     }
-    // NEW: Achievements collection - read-only for students, write for teachers
     match /achievements/{achievementId} {
       allow read: if true;
-      allow write: if false; // Teachers manage via seed scripts
+      allow write: if true;
     }
-    // NEW: Quests collection - read-only for students, write for teachers
     match /quests/{questId} {
       allow read: if true;
-      allow write: if false; // Teachers manage via seed scripts
+      allow write: if true;
     }
     // NEW: Login rewards collection (optional)
     match /login_rewards/{rewardId} {
@@ -45,15 +43,13 @@ service cloud.firestore {
       allow read: if true;
       allow write: if true; // Demo purposes
     }
-    // Phase 5: Shop items
     match /shop_items/{itemId} {
       allow read: if true;
-      allow write: if false; // Teachers manage via seed scripts
+      allow write: if true;
     }
-    // Phase 5: Rewards
     match /rewards/{rewardId} {
       allow read: if true;
-      allow write: if false; // Teachers manage via seed scripts
+      allow write: if true;
     }
     // Phase 5: Redemptions
     match /redemptions/{redemptionId} {
@@ -71,5 +67,11 @@ service cloud.firestore {
     match /quiz_questions/{id} { allow read: if true; allow write: if true; }
     match /daily_games/{id} { allow read, write: if true; }
     match /leaderboard_caches/{id} { allow read, write: if true; }
+    // Announcements (ครูโพสต์ นักเรียนอ่าน)
+    match /announcements/{id} { allow read: if true; allow write: if true; }
+    // Card redemptions (นักเรียนใช้การ์ด R/SR/SSR → ครูอนุมัติ)
+    match /card_redemptions/{id} { allow read, write: if true; }
+    // Requests (Use Card 5★ → Admin Notifications)
+    match /requests/{id} { allow read, write: if true; }
   }
 }

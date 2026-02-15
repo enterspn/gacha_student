@@ -21,16 +21,16 @@ export const CyberButton = ({ children, onClick, className = '', variant = 'prim
     );
 };
 
-export const CyberCard = ({ children, className = '', ...props }) => {
+export const CyberCard = ({ children, className = '', soloGlow, ...props }) => {
     return (
         <div
-            className={`relative bg-cyber-dark/80 backdrop-blur-md border border-white/10 p-6 ${className}`}
+            className={`relative bg-cyber-dark/80 backdrop-blur-md border border-white/10 p-6 ${soloGlow ? 'solo-card-glow border-[#38bdf8]/30' : ''} ${className}`}
             {...props}
         >
-            <div className="absolute top-0 left-0 w-2 h-2 border-t-2 border-l-2 border-neon-blue" />
-            <div className="absolute top-0 right-0 w-2 h-2 border-t-2 border-r-2 border-neon-blue" />
-            <div className="absolute bottom-0 left-0 w-2 h-2 border-b-2 border-l-2 border-neon-blue" />
-            <div className="absolute bottom-0 right-0 w-2 h-2 border-b-2 border-r-2 border-neon-blue" />
+            <div className={`absolute top-0 left-0 w-2 h-2 border-t-2 border-l-2 ${soloGlow ? 'border-[#38bdf8]' : 'border-neon-blue'}`} />
+            <div className={`absolute top-0 right-0 w-2 h-2 border-t-2 border-r-2 ${soloGlow ? 'border-[#38bdf8]' : 'border-neon-blue'}`} />
+            <div className={`absolute bottom-0 left-0 w-2 h-2 border-b-2 border-l-2 ${soloGlow ? 'border-[#38bdf8]' : 'border-neon-blue'}`} />
+            <div className={`absolute bottom-0 right-0 w-2 h-2 border-b-2 border-r-2 ${soloGlow ? 'border-[#38bdf8]' : 'border-neon-blue'}`} />
             {children}
         </div>
     );

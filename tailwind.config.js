@@ -42,6 +42,16 @@ export default {
         'neon-blue': '0 0 5px #00f3ff',
         'neon-pink': '0 0 5px #ff00ff',
       },
+      aspectRatio: {
+        card: '2.5 / 3.5',
+      },
+      padding: {
+        'safe-top': 'env(safe-area-inset-top)',
+        'safe-bottom': 'env(safe-area-inset-bottom)',
+      },
+      minHeight: {
+        touch: '44px',
+      },
     },
   },
   plugins: [],

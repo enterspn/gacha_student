@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { ChevronUp, ChevronDown, Plus, Minus } from 'lucide-react'
+import { ChevronUp, ChevronDown, Plus, Minus, Trash2 } from 'lucide-react'
 
 const COLUMNS = [
   { key: 'select', label: '', sortable: false, hideOnSmall: false },
@@ -20,6 +20,7 @@ export default function StudentTable({
   onSelectionChange,
   onQuickPoints,
   onStudentClick,
+  onDeleteStudent,
   sortConfig: externalSort,
 }) {
   const [internalSort, setInternalSort] = useState({ key: 'points', direction: 'desc' })
@@ -280,6 +281,18 @@ export default function StudentTable({
                     >
                       <Minus size={10} />10
                     </button>
+                    {onDeleteStudent && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onDeleteStudent(student)
+                        }}
+                        className="flex items-center gap-0.5 rounded-lg bg-red-500/20 px-2 py-1 text-[10px] font-semibold text-red-400 transition-colors hover:bg-red-500/30"
+                        title="ลบนักเรียน"
+                      >
+                        <Trash2 size={10} />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

@@ -153,14 +153,20 @@ export default function BannerCard({ banner, index = 0 }) {
 
               {/* Countdown timer for limited banners */}
               {isLimited && !countdown.expired && (
-                <div className="mt-2 flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5 text-red-400" />
-                  <div className="flex gap-1 font-mono text-[11px]">
-                    {countdown.days > 0 && (
-                      <span className="bg-red-500/20 text-red-300 px-1.5 py-0.5 rounded border border-red-500/30">
-                        {countdown.days}ว
-                      </span>
-                    )}
+                <div className="mt-2 space-y-1">
+                  {countdown.days >= 1 && (
+                    <p className="font-mono text-red-300 text-xs">
+                      เหลืออีก <span className="font-bold text-red-400">{countdown.days}</span> วัน
+                    </p>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-3.5 h-3.5 text-red-400" />
+                    <div className="flex gap-1 font-mono text-[11px]">
+                      {countdown.days > 0 && (
+                        <span className="bg-red-500/20 text-red-300 px-1.5 py-0.5 rounded border border-red-500/30">
+                          {countdown.days}ว
+                        </span>
+                      )}
                     <span className="bg-red-500/20 text-red-300 px-1.5 py-0.5 rounded border border-red-500/30">
                       {String(countdown.hours).padStart(2, '0')}ชม.
                     </span>
@@ -170,6 +176,7 @@ export default function BannerCard({ banner, index = 0 }) {
                     <span className="bg-red-500/20 text-red-300 px-1.5 py-0.5 rounded border border-red-500/30">
                       {String(countdown.seconds).padStart(2, '0')}วิ.
                     </span>
+                  </div>
                   </div>
                 </div>
               )}

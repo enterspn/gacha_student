@@ -85,12 +85,22 @@ async function run() {
       points: s.points,
       inventory: s.inventory,
       pityCounter: s.pityCounter,
+      ...(s.password != null && { password: s.password }),
+      ...(s.dob != null && { dob: s.dob }),
     }
     if (!snap.empty) {
       await updateDoc(snap.docs[0].ref, data)
       console.log('  อัปเดต', s.studentId, s.name, `(${s.points} คะแนน)`)
     } else {
-      await setDoc(doc(collection(db, 'students')), data)
+      const fullData = {
+        ...data,
+        password: s.password ?? '',
+        dob: s.dob ?? '',
+        phone: '',
+        classroom: '',
+        bannerPity: {},
+      }
+      await setDoc(doc(collection(db, 'students')), fullData)
       console.log('  + นักเรียน', s.studentId, s.name, `(${s.points} คะแนน)`)
     }
   }
@@ -108,7 +118,7 @@ async function run() {
   console.log('\nเสร็จแล้ว!')
   console.log('  - นักเรียน', STUDENTS_SEED.length, 'คน (รวมบัญชีครู 2 คน)')
   console.log('  - ครู', TEACHERS_SEED.length, 'คน (ใน collection teachers)')
-  console.log('\nลองล็อกอินด้วยรหัส: 2026001, 2026002, T001 ฯลฯ')
+  console.log('\nลองล็อกอิน: นักเรียนใช้รหัสประจำตัว + วันเดือนปีเกิด | ครู T001 รหัสผ่าน 1234')
   process.exit(0)
 }
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { useAuth } from '../contexts/AuthContext'
+import Navbar from '../components/layout/Navbar'
 import { CyberCard } from '../components/ui/CyberComponents'
 import CyberpunkLayout from '../components/layout/CyberpunkLayout'
 import SpinWheel from '../components/minigames/SpinWheel'
@@ -22,16 +23,21 @@ export default function MiniGamesPage() {
   const [quizQuestions, setQuizQuestions] = useState([])
   const [totalEarnings, setTotalEarnings] = useState(0)
 
+  const studentDocId = user?.id ?? user?.studentId
+
   useEffect(() => {
-    if (user?.id) {
+    if (studentDocId) {
       loadGameStatus()
+    } else {
+      setLoading(false)
     }
-  }, [user?.id])
+  }, [studentDocId])
 
   const loadGameStatus = async () => {
+    if (!studentDocId) return
     try {
       setLoading(true)
-      const status = await getDailyGameStatus(user.id)
+      const status = await getDailyGameStatus(studentDocId)
       setGameStatus(status)
 
       // Calculate total earnings today
@@ -64,8 +70,9 @@ export default function MiniGamesPage() {
   }
 
   const handleGameComplete = async (gameType, reward) => {
+    if (!studentDocId) return
     try {
-      await recordGamePlay(user.id, gameType, reward)
+      await recordGamePlay(studentDocId, gameType, reward)
       await refreshUser()
       await loadGameStatus()
       setSelectedGame(null)
@@ -88,24 +95,33 @@ export default function MiniGamesPage() {
   if (loading) {
     return (
       <CyberpunkLayout>
-        <div className="flex items-center justify-center min-h-screen">
+        <Navbar />
+        <main className="pt-16 md:pt-24 flex items-center justify-center min-h-[60vh]">
           <div className="text-white font-mono">กำลังโหลดเกม...</div>
-        </div>
+        </main>
       </CyberpunkLayout>
     )
   }
 
   // If a game is selected, show that game
+  const BackBar = () => (
+    <div className="sticky top-0 z-10 bg-cyber-black/95 backdrop-blur-md border-b border-white/10 safe-area-inset-top">
+      <button
+        onClick={() => setSelectedGame(null)}
+        className="w-full flex items-center gap-3 px-4 py-4 min-h-[48px] text-white/80 hover:text-white hover:bg-white/5 transition-colors touch-manipulation"
+      >
+        <span className="text-2xl" aria-hidden>←</span>
+        <span className="font-mono text-sm md:text-base">กลับสู่หน้าเกม</span>
+      </button>
+    </div>
+  )
+
   if (selectedGame === 'spinWheel') {
     return (
       <CyberpunkLayout>
-        <div className="max-w-2xl mx-auto py-8">
-          <button
-            onClick={() => setSelectedGame(null)}
-            className="text-white/60 hover:text-white font-mono mb-4 transition-colors"
-          >
-            ← กลับสู่หน้าเกม
-          </button>
+        <Navbar />
+        <BackBar />
+        <div className="max-w-2xl mx-auto py-4 px-4 pb-8 safe-area-inset-bottom pt-4">
           <SpinWheel
             canPlay={!gameStatus.spinWheel?.played}
             onSpin={(reward) => handleGameComplete('spinWheel', reward)}
@@ -118,13 +134,9 @@ export default function MiniGamesPage() {
   if (selectedGame === 'quiz') {
     return (
       <CyberpunkLayout>
-        <div className="max-w-2xl mx-auto py-8">
-          <button
-            onClick={() => setSelectedGame(null)}
-            className="text-white/60 hover:text-white font-mono mb-4 transition-colors"
-          >
-            ← กลับสู่หน้าเกม
-          </button>
+        <Navbar />
+        <BackBar />
+        <div className="max-w-2xl mx-auto py-4 px-4 pb-8 safe-area-inset-bottom pt-4">
           <QuizChallenge
             questions={quizQuestions}
             canPlay={!gameStatus.quiz?.played}
@@ -138,13 +150,9 @@ export default function MiniGamesPage() {
   if (selectedGame === 'scratchCard') {
     return (
       <CyberpunkLayout>
-        <div className="max-w-2xl mx-auto py-8">
-          <button
-            onClick={() => setSelectedGame(null)}
-            className="text-white/60 hover:text-white font-mono mb-4 transition-colors"
-          >
-            ← กลับสู่หน้าเกม
-          </button>
+        <Navbar />
+        <BackBar />
+        <div className="max-w-2xl mx-auto py-4 px-4 pb-8 safe-area-inset-bottom pt-4">
           <ScratchCard
             canPlay={!gameStatus.scratchCard?.played}
             onComplete={(reward) => handleGameComplete('scratchCard', reward)}
@@ -157,17 +165,19 @@ export default function MiniGamesPage() {
   // Main games hub
   return (
     <CyberpunkLayout>
-      <div className="max-w-6xl mx-auto py-8 px-4">
+      <Navbar />
+      <main className="pt-16 md:pt-24 pb-24 md:pb-12">
+      <div className="max-w-6xl mx-auto py-6 sm:py-8 px-4">
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="text-center mb-12"
+          className="text-center mb-8 md:mb-12"
         >
-          <h1 className="text-5xl font-display font-bold text-transparent bg-clip-text bg-gradient-to-r from-neon-blue via-neon-pink to-neon-yellow mb-4 uppercase tracking-wider">
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-display font-bold text-transparent bg-clip-text bg-gradient-to-r from-neon-blue via-neon-pink to-neon-yellow mb-3 md:mb-4 uppercase tracking-wider">
             เกมรายวัน
           </h1>
-          <p className="text-white/60 font-mono text-lg">
+          <p className="text-white/60 font-mono text-sm sm:text-lg">
             เล่นวันละครั้งเพื่อรับรางวัลสุดพิเศษ!
           </p>
         </motion.div>
@@ -244,7 +254,7 @@ export default function MiniGamesPage() {
                 ) : (
                   <button
                     onClick={() => handleGameSelect('spinWheel')}
-                    className="w-full py-2 bg-neon-blue/10 border border-neon-blue text-neon-blue rounded font-mono uppercase tracking-wider hover:bg-neon-blue/20 transition-all group-hover:shadow-[0_0_15px_rgba(0,243,255,0.5)]"
+                    className="w-full min-h-touch py-3 sm:py-2 bg-neon-blue/10 border border-neon-blue text-neon-blue rounded font-mono uppercase tracking-wider hover:bg-neon-blue/20 transition-all group-hover:shadow-[0_0_15px_rgba(0,243,255,0.5)] touch-manipulation"
                   >
                     เล่นเลย
                   </button>
@@ -292,7 +302,7 @@ export default function MiniGamesPage() {
                 ) : (
                   <button
                     onClick={() => handleGameSelect('quiz')}
-                    className="w-full py-2 bg-green-500/10 border border-green-500 text-green-400 rounded font-mono uppercase tracking-wider hover:bg-green-500/20 transition-all group-hover:shadow-[0_0_15px_rgba(34,197,94,0.5)]"
+                    className="w-full min-h-touch py-3 sm:py-2 bg-green-500/10 border border-green-500 text-green-400 rounded font-mono uppercase tracking-wider hover:bg-green-500/20 transition-all group-hover:shadow-[0_0_15px_rgba(34,197,94,0.5)] touch-manipulation"
                   >
                     เล่นเลย
                   </button>
@@ -343,7 +353,7 @@ export default function MiniGamesPage() {
                 ) : (
                   <button
                     onClick={() => handleGameSelect('scratchCard')}
-                    className="w-full py-2 bg-neon-pink/10 border border-neon-pink text-neon-pink rounded font-mono uppercase tracking-wider hover:bg-neon-pink/20 transition-all group-hover:shadow-[0_0_15px_rgba(255,0,255,0.5)]"
+                    className="w-full min-h-touch py-3 sm:py-2 bg-neon-pink/10 border border-neon-pink text-neon-pink rounded font-mono uppercase tracking-wider hover:bg-neon-pink/20 transition-all group-hover:shadow-[0_0_15px_rgba(255,0,255,0.5)] touch-manipulation"
                   >
                     เล่นเลย
                   </button>
@@ -381,6 +391,7 @@ export default function MiniGamesPage() {
           </CyberCard>
         </motion.div>
       </div>
+      </main>
     </CyberpunkLayout>
   )
 }

@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, Navigate, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Flame, Star, Gift, Check, X } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import CyberpunkLayout from '../components/layout/CyberpunkLayout'
 import { CyberCard, CyberInput, CyberButton } from '../components/ui/CyberComponents'
+import SoloLevelingModal from '../components/ui/SoloLevelingModal'
 import { updateLoginStreak, getDailyLoginInfo, generateDailyQuestsForStudent } from '../firebase/services'
 
 const DAILY_REWARDS = [
@@ -19,109 +20,37 @@ const DAILY_REWARDS = [
 
 function DailyRewardModal({ reward, streak, onClose }) {
   const formatReward = () => {
-    if (reward.type === 'points') {
-      return `+${reward.value} แต้ม`
-    } else if (reward.type === 'stardust') {
-      return `+${reward.value} เศษดาว`
-    } else if (reward.type === 'ticket') {
-      return `+ตั๋วการันตี 4★`
-    } else if (reward.type === 'mystery') {
-      return `+${reward.value} กล่องสุ่ม`
-    }
+    if (reward.type === 'points') return `+${reward.value} แต้ม`
+    if (reward.type === 'stardust') return `+${reward.value} เศษดาว`
+    if (reward.type === 'ticket') return `+ตั๋วการันตี 4★`
+    if (reward.type === 'mystery') return `+${reward.value} กล่องสุ่ม`
     return ''
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <motion.div
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.9, opacity: 0 }}
-        onClick={(e) => e.stopPropagation()}
-        className="relative bg-cyber-dark border border-neon-yellow/50 rounded-xl p-8 max-w-sm w-full mx-4"
+    <SoloLevelingModal isOpen={true} onClose={onClose} title="NOTIFICATION" footer={
+      <button
+        onClick={onClose}
+        className="px-6 py-3 bg-[#38bdf8]/20 text-[#7dd3fc] border border-[#38bdf8]/50 rounded-lg font-bold uppercase tracking-wider hover:bg-[#38bdf8]/30 hover:shadow-[0_0_20px_rgba(56,189,248,0.4)] transition-all"
       >
-        {/* Close button */}
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 p-1 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
-        >
-          <X className="w-5 h-5 text-white/60" />
-        </button>
-
-        {/* Header */}
-        <div className="text-center mb-6">
-          <div className="flex items-center justify-center gap-2 mb-2">
-            <Flame className="w-6 h-6 text-orange-500 fill-orange-500" />
-            <span className="text-orange-500 font-mono uppercase tracking-wider">ครั้งที่ {streak}</span>
-          </div>
-          <h2 className="text-2xl font-bold text-white uppercase tracking-wider">
-            โบนัสล็อกอินรายวัน!
-          </h2>
-        </div>
-
-        {/* Reward */}
-        <div className="flex flex-col items-center gap-4 mb-6">
-          <motion.div
-            animate={{
-              scale: [1, 1.2, 1],
-              rotate: [0, 5, -5, 0]
-            }}
-            transition={{ duration: 2, repeat: Infinity }}
-            className="w-24 h-24 rounded-xl bg-gradient-to-br from-neon-yellow/30 to-amber-600/30 border border-neon-yellow/50 flex items-center justify-center text-5xl"
-          >
-            {reward.icon}
-          </motion.div>
-          <div className="text-center">
-            <p className="text-neon-yellow font-mono text-xl font-bold">{formatReward()}</p>
-            <p className="text-white/40 text-sm mt-1">รับเข้าบัญชีของคุณเรียบร้อย!</p>
-          </div>
-        </div>
-
-        {/* Claim button */}
-        <CyberButton
-          onClick={onClose}
-          variant="primary"
-          className="w-full"
-        >
-          <Check className="w-4 h-4 mr-2" />
-          รับรางวัล
-        </CyberButton>
-
-        {/* Confetti effect */}
-        {[...Array(12)].map((_, i) => (
-          <motion.div
-            key={i}
-            className="absolute w-3 h-3 rounded-full"
-            style={{
-              background: ['#ffd700', '#00f3ff', '#ff00ff'][i % 3],
-              left: '50%',
-              top: '50%'
-            }}
-            initial={{
-              x: 0,
-              y: 0,
-              opacity: 1
-            }}
-            animate={{
-              x: (Math.random() - 0.5) * 400,
-              y: (Math.random() - 0.5) * 400,
-              opacity: 0
-            }}
-            transition={{
-              duration: 1 + Math.random(),
-              delay: 0.2,
-              ease: 'easeOut'
-            }}
-          />
-        ))}
+        <Check className="w-4 h-4 inline-block mr-2" />
+        รับรางวัล
+      </button>
+    }>
+      <p className="text-white/80 mb-4">
+        You have acquired the qualifications to be a <span className="solo-highlight">Player</span>. Will you accept?
+      </p>
+      <p className="text-[#7dd3fc] font-mono text-sm uppercase tracking-wider mb-2">ครั้งที่ {streak} — โบนัสล็อกอินรายวัน</p>
+      <motion.div
+        animate={{ scale: [1, 1.1, 1] }}
+        transition={{ duration: 2, repeat: Infinity }}
+        className="inline-block w-20 h-20 rounded-xl bg-[#38bdf8]/20 border border-[#38bdf8]/50 flex items-center justify-center text-4xl mb-2"
+      >
+        {reward.icon}
       </motion.div>
-    </motion.div>
+      <p className="solo-highlight text-lg font-bold">{formatReward()}</p>
+      <p className="text-white/50 text-sm mt-1">รับเข้าบัญชีของคุณเรียบร้อย!</p>
+    </SoloLevelingModal>
   )
 }
 
@@ -211,7 +140,7 @@ export default function LoginPage() {
           {/* Decorative glowing orb behind */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-neon-purple/20 rounded-full blur-[80px] pointer-events-none" />
 
-          <CyberCard className="w-full shadow-[0_0_30px_rgba(0,0,0,0.5)] border-neon-purple/30">
+          <CyberCard soloGlow className="w-full shadow-[0_0_30px_rgba(0,0,0,0.5)] border-[#38bdf8]/30">
             <div className="text-center mb-8">
               <h1 className="text-4xl font-display font-bold text-white mb-2 glitch" data-text="CLASSROOM LEGENDS">
                 CLASSROOM LEGENDS
@@ -221,8 +150,8 @@ export default function LoginPage() {
 
             <form onSubmit={handleSubmit} className="space-y-6">
               <CyberInput
-                label="รหัสนักเรียน"
-                placeholder="2026..."
+                label="รหัสประจำตัว"
+                placeholder="รหัสประจำตัว"
                 value={studentId}
                 onChange={(e) => setStudentId(e.target.value)}
                 autoFocus
@@ -232,7 +161,7 @@ export default function LoginPage() {
               <CyberInput
                 label="รหัสผ่าน"
                 type="password"
-                placeholder="******"
+                placeholder="รหัสผ่าน (วันเดือนปีเกิด หรือตามที่ครูกำหนด)"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={loading}
@@ -265,7 +194,7 @@ export default function LoginPage() {
               </CyberButton>
 
               <div className="text-center mt-4">
-                <p className="text-white/50 font-mono text-[10px]">
+                <p className="text-white/40 font-mono text-[10px]">
                   บัญชีสร้างโดยครูเท่านั้น — ไม่มีบัญชีให้ติดต่อครู
                 </p>
               </div>

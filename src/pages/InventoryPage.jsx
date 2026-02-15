@@ -5,7 +5,10 @@ import Navbar from '../components/layout/Navbar'
 import CyberpunkLayout from '../components/layout/CyberpunkLayout'
 import { CyberCard, CyberButton } from '../components/ui/CyberComponents'
 import { useAuth } from '../contexts/AuthContext'
-import { getCharacterById, getDuplicateCount } from '../firebase/services'
+import { getCharacterById, getDuplicateCount, createRequest } from '../firebase/services'
+import { Gift, X } from 'lucide-react'
+
+const EFFECT_OPTIONS = ['Skip Homework', 'ขอคำใบ้ตอนสอบ', 'ยกเว้นการถูกสุ่มตอบ', 'อื่นๆ']
 
 export default function InventoryPage() {
   const { user } = useAuth()
@@ -13,6 +16,10 @@ export default function InventoryPage() {
   const [filterTheme, setFilterTheme] = useState('all')
   const [filterRarity, setFilterRarity] = useState('all')
   const [cards, setCards] = useState([])
+  const [useCardModal, setUseCardModal] = useState(null) // { char, entry } for 5-star
+  const [useCardEffect, setUseCardEffect] = useState('Skip Homework')
+  const [useCardSubmitting, setUseCardSubmitting] = useState(false)
+  const [useCardError, setUseCardError] = useState(null)
 
   const inventory = user?.inventory ?? []
   const totalDuplicates = getDuplicateCount(inventory)
@@ -152,23 +159,85 @@ export default function InventoryPage() {
                       <h3 className="text-white font-display font-bold text-sm truncate uppercase tracking-wide group-hover:text-neon-blue transition-colors">
                         {item.char?.name}
                       </h3>
-                      <div className="flex justify-between items-center mt-1">
+                      <div className="flex justify-between items-center mt-1 flex-wrap gap-1">
                         <span className="text-white/40 text-[10px] font-mono uppercase border border-white/10 px-1 rounded">
                           {item.theme === 'football' ? 'ฟุตบอล' : item.theme === 'anime' ? 'อนิเมะ' : item.theme === 'famous' ? 'คนดัง' : item.theme}
                         </span>
-                        <CyberButton
-                          onClick={() => navigate('/trading')}
-                          variant="ghost"
-                          className="text-[10px] py-0.5 px-2 h-auto"
-                        >
-                          แลกเปลี่ยน
-                        </CyberButton>
+                        <div className="flex gap-1">
+                          {(item.char?.rarity === 5) && (
+                            <CyberButton
+                              onClick={(e) => { e.stopPropagation(); setUseCardModal({ char: item.char, entry: item }); setUseCardEffect('Skip Homework'); setUseCardError(null); }}
+                              variant="secondary"
+                              className="text-[10px] py-0.5 px-2 h-auto flex items-center gap-1"
+                            >
+                              <Gift className="w-3 h-3" /> ใช้การ์ด
+                            </CyberButton>
+                          )}
+                          <CyberButton
+                            onClick={() => navigate('/trading')}
+                            variant="ghost"
+                            className="text-[10px] py-0.5 px-2 h-auto"
+                          >
+                            แลกเปลี่ยน
+                          </CyberButton>
+                        </div>
                       </div>
                     </div>
                   </CyberCard>
                 </motion.div>
               )
             })}
+          </div>
+        )}
+
+        {/* Use Card (5-star) Modal */}
+        {useCardModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" onClick={() => !useCardSubmitting && setUseCardModal(null)}>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="bg-cyber-dark border border-white/20 rounded-2xl p-6 max-w-sm w-full shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-lg font-bold text-white">ใช้การ์ด 5★</h3>
+                <button type="button" onClick={() => !useCardSubmitting && setUseCardModal(null)} className="p-1 text-white/50 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <p className="text-white/70 text-sm mb-2">การ์ด: <span className="font-bold text-neon-yellow">{useCardModal.char?.name}</span></p>
+              <label className="block text-white/50 text-xs mb-1">Effect (สิทธิ์ที่ขอ)</label>
+              <select
+                value={useCardEffect}
+                onChange={(e) => setUseCardEffect(e.target.value)}
+                className="w-full px-3 py-2 bg-cyber-black border border-white/10 rounded-lg text-white text-sm mb-4"
+              >
+                {EFFECT_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
+              </select>
+              {useCardError && <p className="text-red-400 text-xs mb-2">{useCardError}</p>}
+              <div className="flex gap-2">
+                <CyberButton
+                  className="flex-1 justify-center"
+                  disabled={useCardSubmitting}
+                  onClick={async () => {
+                    setUseCardSubmitting(true); setUseCardError(null)
+                    try {
+                      await createRequest(user.id, user.name || user.studentId, useCardModal.char?.name, useCardEffect)
+                      setUseCardModal(null)
+                    } catch (e) {
+                      setUseCardError(e?.message || 'ส่งคำขอไม่สำเร็จ')
+                    } finally {
+                      setUseCardSubmitting(false)
+                    }
+                  }}
+                >
+                  {useCardSubmitting ? 'กำลังส่ง...' : 'ส่งคำขอ'}
+                </CyberButton>
+                <CyberButton variant="secondary" onClick={() => !useCardSubmitting && setUseCardModal(null)}>ยกเลิก</CyberButton>
+              </div>
+            </motion.div>
           </div>
         )}
       </main>

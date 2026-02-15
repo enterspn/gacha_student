@@ -25,14 +25,14 @@ export default function ScratchCard({ onComplete, canPlay = true }) {
   const [grid, setGrid] = useState([])
   const [showResult, setShowResult] = useState(false)
 
-  // Generate scratch card grid
+  // Generate scratch card grid (no canvas init here — done after layout)
   useEffect(() => {
     if (canPlay && grid.length === 0) {
-      generateGrid()
+      generateGridOnly()
     }
   }, [canPlay])
 
-  const generateGrid = () => {
+  const generateGridOnly = () => {
     // Determine winning prize (weighted random)
     const weights = [50, 30, 15, 5] // common, uncommon, rare, legendary
     const totalWeight = weights.reduce((a, b) => a + b, 0)
@@ -72,8 +72,27 @@ export default function ScratchCard({ onComplete, canPlay = true }) {
 
     setGrid(newGrid)
     setPrize(winningPrize)
-    initCanvas()
   }
+
+  // Init canvas after grid is rendered so container has correct size
+  useEffect(() => {
+    if (grid.length === 0) return
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const tick = requestAnimationFrame(() => {
+      initCanvas()
+    })
+    return () => cancelAnimationFrame(tick)
+  }, [grid.length])
+
+  // Prevent page scroll while scratching on touch devices (requires passive: false)
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || revealed) return
+    const prevent = (e) => e.preventDefault()
+    canvas.addEventListener('touchmove', prevent, { passive: false })
+    return () => canvas.removeEventListener('touchmove', prevent)
+  }, [revealed])
 
   const initCanvas = () => {
     const canvas = canvasRef.current
@@ -81,54 +100,52 @@ export default function ScratchCard({ onComplete, canPlay = true }) {
 
     const ctx = canvas.getContext('2d')
     const rect = canvas.getBoundingClientRect()
+    const w = Math.max(rect.width, 280)
+    const h = Math.max(rect.height, 280)
 
-    canvas.width = rect.width * 2
-    canvas.height = rect.height * 2
+    canvas.width = w * 2
+    canvas.height = h * 2
     ctx.scale(2, 2)
 
-    // Draw scratch surface
-    const gradient = ctx.createLinearGradient(0, 0, rect.width, rect.height)
+    const gradient = ctx.createLinearGradient(0, 0, w, h)
     gradient.addColorStop(0, '#4a5568')
     gradient.addColorStop(0.5, '#718096')
     gradient.addColorStop(1, '#4a5568')
-
     ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, rect.width, rect.height)
+    ctx.fillRect(0, 0, w, h)
 
-    // Add texture
     ctx.fillStyle = 'rgba(255, 255, 255, 0.1)'
     for (let i = 0; i < 100; i++) {
-      ctx.fillRect(
-        Math.random() * rect.width,
-        Math.random() * rect.height,
-        2,
-        2
-      )
+      ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2)
     }
-
-    // Add text
     ctx.fillStyle = 'rgba(255, 255, 255, 0.3)'
     ctx.font = 'bold 24px monospace'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText('ขูดตรงนี้', rect.width / 2, rect.height / 2)
+    ctx.fillText('ขูดตรงนี้', w / 2, h / 2)
   }
+
+  const SCRATCH_RADIUS = 56 // larger for touch; in display pixels (ctx is scaled 2x)
 
   const scratch = (e) => {
     if (!isScratching || revealed) return
+    if (e.cancelable && e.type === 'touchmove') e.preventDefault()
 
     const canvas = canvasRef.current
     if (!canvas) return
 
     const ctx = canvas.getContext('2d')
     const rect = canvas.getBoundingClientRect()
+    const clientX = e.clientX ?? e.touches?.[0]?.clientX
+    const clientY = e.clientY ?? e.touches?.[0]?.clientY
+    if (clientX == null || clientY == null) return
 
-    const x = (e.clientX || e.touches?.[0]?.clientX) - rect.left
-    const y = (e.clientY || e.touches?.[0]?.clientY) - rect.top
+    const x = clientX - rect.left
+    const y = clientY - rect.top
 
     ctx.globalCompositeOperation = 'destination-out'
     ctx.beginPath()
-    ctx.arc(x * 2, y * 2, 40, 0, Math.PI * 2)
+    ctx.arc(x, y, SCRATCH_RADIUS, 0, Math.PI * 2)
     ctx.fill()
 
     // Calculate scratch progress
@@ -185,10 +202,10 @@ export default function ScratchCard({ onComplete, canPlay = true }) {
           </p>
         </div>
 
-        {/* Scratch Card */}
-        <div className="relative w-full max-w-md mx-auto mb-6">
+        {/* Scratch Card — fixed aspect so overlay matches grid after layout */}
+        <div className="relative w-full max-w-md mx-auto mb-6 aspect-square min-h-[280px]">
           {/* Grid Background */}
-          <div className="grid grid-cols-3 gap-2 p-4 bg-cyber-black border-2 border-neon-pink rounded-lg">
+          <div className="absolute inset-0 grid grid-cols-3 gap-2 p-4 bg-cyber-black border-2 border-neon-pink rounded-lg">
             {grid.map((item, index) => (
               <div
                 key={index}
@@ -213,7 +230,7 @@ export default function ScratchCard({ onComplete, canPlay = true }) {
               onMouseLeave={handleMouseUp}
               onTouchStart={handleMouseDown}
               onTouchEnd={handleMouseUp}
-              onTouchMove={scratch}
+              onTouchMove={(e) => { e.preventDefault(); scratch(e) }}
             />
           )}
         </div>

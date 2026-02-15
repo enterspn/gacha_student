@@ -6,8 +6,9 @@ import ProfileHeader from '../components/profile/ProfileHeader'
 import ProfileStats from '../components/profile/ProfileStats'
 import ProfileShowcase from '../components/profile/ProfileShowcase'
 import { useAuth } from '../contexts/AuthContext'
-import { getStudentProfile, getRecentActivity, getAlbumData } from '../firebase/services'
-import { Loader2, Clock, Gift, Trophy, Star, RefreshCw } from 'lucide-react'
+import { getStudentProfile, getRecentActivity, getAlbumData, updateProfile } from '../firebase/services'
+import { TITLES, getUnlockedTitleIds, getTitleById } from '../constants/titles'
+import { Loader2, Clock, Gift, Trophy, Star, RefreshCw, Crown } from 'lucide-react'
 
 export default function ProfilePage() {
   const { user: authUser } = useAuth()
@@ -17,38 +18,72 @@ export default function ProfilePage() {
   const [ranks, setRanks] = useState(null)
   const [recentActivity, setRecentActivity] = useState([])
   const [albumData, setAlbumData] = useState(null)
+  const [showEditProfile, setShowEditProfile] = useState(false)
+  const [editName, setEditName] = useState('')
 
-  // Get student ID from URL params or use current user
-  const studentId = authUser?.id || authUser?.studentId
+  // ใช้ document ID ของนักเรียน (getStudentProfile, getAlbumData ใช้ doc id)
+  const studentDocId = authUser?.id
 
   const loadProfile = useCallback(async () => {
-    if (!studentId) return
+    if (!studentDocId) return
 
     setLoading(true)
     try {
       const [profileData, activity, album] = await Promise.all([
-        getStudentProfile(studentId),
-        getRecentActivity(studentId, 10),
-        getAlbumData(studentId, 'grid'),
+        getStudentProfile(studentDocId),
+        getRecentActivity(studentDocId, 10),
+        getAlbumData(studentDocId, 'grid'),
       ])
 
       setProfile(profileData)
       setStats(profileData.stats)
       setRanks(profileData.ranks)
-      setRecentActivity(activity)
+      setRecentActivity(activity || [])
       setAlbumData(album)
     } catch (error) {
       console.error('Error loading profile:', error)
+      if (authUser) {
+        const inv = authUser.inventory || []
+        const fallbackStats = {
+          totalPointsEarned: authUser.points ?? 0,
+          stardust: authUser.stardust ?? 0,
+          totalPulls: inv.length,
+          totalCharacters: new Set(inv.map(i => i.charId)).size,
+          rarityCounts: { 3: 0, 4: 0, 5: 0 },
+          themeCounts: {},
+          loginStreak: 0,
+          longestStreak: 0,
+        }
+        setProfile({
+          id: authUser.id,
+          name: authUser.name || authUser.studentId || 'ผู้ใช้',
+          studentId: authUser.studentId,
+          points: authUser.points ?? 0,
+          stardust: authUser.stardust ?? 0,
+          inventory: inv,
+          stats: fallbackStats,
+          ranks: null,
+          profile: authUser.profile || {},
+        })
+        setStats(fallbackStats)
+        setRanks(null)
+        setRecentActivity([])
+        setAlbumData(null)
+      }
     } finally {
       setLoading(false)
     }
-  }, [studentId])
+  }, [studentDocId, authUser])
 
   useEffect(() => {
     loadProfile()
   }, [loadProfile])
 
-  const isOwnProfile = !authUser?.studentId || authUser.id === studentId || authUser.studentId === studentId
+  useEffect(() => {
+    if (profile?.name) setEditName(profile.name)
+  }, [profile?.name])
+
+  const isOwnProfile = !!authUser && authUser.id === studentDocId
 
   const getActivityIcon = (type) => {
     switch (type) {
@@ -144,7 +179,7 @@ export default function ProfilePage() {
           student={profile}
           stats={stats}
           isOwnProfile={isOwnProfile}
-          onEditProfile={() => console.log('Edit profile')}
+          onEditProfile={isOwnProfile ? () => setShowEditProfile(true) : undefined}
         />
 
         {/* Stats */}
@@ -156,9 +191,61 @@ export default function ProfilePage() {
           />
         </div>
 
+        {/* Titles (own profile only) */}
+        {isOwnProfile && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3 }}
+            className="mt-8"
+          >
+            <div className="flex items-center gap-2 mb-4">
+              <Crown className="w-5 h-5 text-neon-yellow" />
+              <h2 className="text-xl font-display font-bold text-white">ยศของฉัน</h2>
+            </div>
+            <div className="p-4 bg-cyber-dark/30 border border-white/10 rounded-xl">
+              <p className="text-white/60 text-sm mb-3">เลือกยศที่ปลดล็อกแล้วเพื่อแสดงบนโปรไฟล์</p>
+              <div className="flex flex-wrap gap-2">
+                {(() => {
+                  const unlocked = getUnlockedTitleIds(profile)
+                  const current = profile?.profile?.title || null
+                  return TITLES.filter((t) => unlocked.includes(t.id)).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={async () => {
+                        if (current === t.id) return
+                        try {
+                          await updateProfile(studentDocId, {
+                            profile: { ...(profile?.profile || {}), title: t.id },
+                          })
+                          setProfile((prev) => prev ? { ...prev, profile: { ...(prev.profile || {}), title: t.id } } : prev)
+                        } catch (e) {
+                          alert(e?.message || 'บันทึกไม่สำเร็จ')
+                        }
+                      }}
+                      className={`px-4 py-2 rounded-lg font-mono text-sm border transition-all ${
+                        current === t.id
+                          ? 'bg-neon-yellow/20 border-neon-yellow text-neon-yellow'
+                          : 'bg-white/5 border-white/20 text-white/80 hover:border-neon-yellow/50 hover:text-white'
+                      }`}
+                    >
+                      {t.name}
+                    </button>
+                  ))
+                })()}
+              </div>
+              {getUnlockedTitleIds(profile).length === 0 && (
+                <p className="text-white/40 text-sm">ยังไม่มียศที่ปลดล็อก — ทำภารกิจหรือสะสมตัวละครเพื่อปลดล็อก</p>
+              )}
+            </div>
+          </motion.div>
+        )}
+
         {/* Showcase */}
         <div className="mt-8">
           <ProfileShowcase
+            studentDocId={studentDocId}
             showcase={profile.profile?.showcase || []}
             allCharacters={albumData?.characters?.filter(c => c.isCollected) || []}
             isOwnProfile={isOwnProfile}
@@ -224,6 +311,42 @@ export default function ProfilePage() {
             </div>
           )}
         </motion.div>
+
+        {/* Edit Profile Modal */}
+        {showEditProfile && isOwnProfile && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80" onClick={() => setShowEditProfile(false)}>
+            <div className="bg-cyber-dark border border-white/10 rounded-xl p-6 w-full max-w-sm shadow-xl" onClick={e => e.stopPropagation()}>
+              <h3 className="text-lg font-bold text-white mb-4">แก้ไขโปรไฟล์</h3>
+              <input
+                type="text"
+                value={editName || profile?.name || ''}
+                onChange={e => setEditName(e.target.value)}
+                placeholder="ชื่อ"
+                className="w-full px-4 py-3 bg-slate-800 border border-white/10 rounded-lg text-white mb-4"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={async () => {
+                    try {
+                      await updateProfile(studentDocId, { name: editName || profile?.name })
+                      setProfile(prev => prev ? { ...prev, name: editName || profile?.name } : prev)
+                      setShowEditProfile(false)
+                    } catch (e) {
+                      console.error(e)
+                      alert(e?.message || 'บันทึกไม่สำเร็จ')
+                    }
+                  }}
+                  className="flex-1 py-2 bg-neon-blue text-white rounded-lg font-bold"
+                >
+                  บันทึก
+                </button>
+                <button onClick={() => setShowEditProfile(false)} className="px-4 py-2 bg-white/10 text-white rounded-lg">
+                  ยกเลิก
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Achievements Preview */}
         <motion.div

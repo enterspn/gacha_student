@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CyberCard, CyberButton } from '../ui/CyberComponents'
 import RarityAnimation from './RarityAnimation'
+import GachaThreeEffect from './GachaThreeEffect'
 import { X } from 'lucide-react'
 
 /**
@@ -51,12 +52,12 @@ export default function CardReveal({
   const { char } = result
   const rarity = result.rarity || char.rarity || 1
 
-  // Color mapping based on rarity
+  // ตัวหายาก (5★) = กรอบแดง + เอฟเฟกต์แดง
   const rarityColors = {
-    5: { text: 'text-neon-yellow', border: 'border-neon-yellow', drop: 'drop-shadow-[0_0_10px_rgba(250,204,21,0.8)]' },
-    4: { text: 'text-neon-purple', border: 'border-neon-purple', drop: 'drop-shadow-[0_0_10px_rgba(192,132,252,0.8)]' },
-    3: { text: 'text-neon-blue', border: 'border-neon-blue', drop: 'drop-shadow-[0_0_10px_rgba(0,243,255,0.8)]' },
-    1: { text: 'text-white', border: 'border-white', drop: 'drop-shadow-[0_0_5px_rgba(255,255,255,0.5)]' }
+    5: { text: 'text-red-400', border: 'border-red-500', drop: 'drop-shadow-[0_0_15px_rgba(239,68,68,0.9)]', glow: 'shadow-[0_0_30px_rgba(239,68,68,0.6)]' },
+    4: { text: 'text-neon-purple', border: 'border-neon-purple', drop: 'drop-shadow-[0_0_10px_rgba(192,132,252,0.8)]', glow: '' },
+    3: { text: 'text-neon-blue', border: 'border-neon-blue', drop: 'drop-shadow-[0_0_10px_rgba(0,243,255,0.8)]', glow: '' },
+    1: { text: 'text-white', border: 'border-white', drop: 'drop-shadow-[0_0_5px_rgba(255,255,255,0.5)]', glow: '' }
   }
   const color = rarityColors[rarity] || rarityColors[1]
 
@@ -79,24 +80,27 @@ export default function CardReveal({
         <AnimatePresence mode="wait">
 
           {phase === 'animate' && (
-            <RarityAnimation rarity={rarity}>
-              <motion.div
-                key="anim"
-                initial={{ scale: 0.5, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 1.5, opacity: 0 }}
-                transition={{ duration: 0.5 }}
-                className="flex flex-col items-center justify-center pointer-events-none"
-              >
-                <div className="w-32 h-32 relative">
-                  <div className="absolute inset-0 border-4 border-t-neon-blue border-r-transparent border-b-neon-pink border-l-transparent rounded-full animate-spin" />
-                  <div className="absolute inset-2 border-4 border-t-transparent border-r-neon-yellow border-b-transparent border-l-neon-purple rounded-full animate-[spin_1s_linear_infinite_reverse]" />
-                  <div className="absolute inset-0 flex items-center justify-center font-mono text-xs text-white tracking-widest animate-pulse">
-                    {rarity === 5 ? 'ระดับตำนาน!' : rarity === 4 ? 'ระดับหายาก!' : 'กำลังถอดรหัส...'}
+            <div className="relative w-full flex flex-col items-center justify-center min-h-[240px]">
+              <GachaThreeEffect rarity={rarity} active={true} />
+              <RarityAnimation rarity={rarity}>
+                <motion.div
+                  key="anim"
+                  initial={{ scale: 0.5, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 1.5, opacity: 0 }}
+                  transition={{ duration: 0.5 }}
+                  className="flex flex-col items-center justify-center pointer-events-none relative z-10"
+                >
+                  <div className="w-32 h-32 relative">
+                    <div className="absolute inset-0 border-4 border-t-neon-blue border-r-transparent border-b-neon-pink border-l-transparent rounded-full animate-spin" />
+                    <div className="absolute inset-2 border-4 border-t-transparent border-r-neon-yellow border-b-transparent border-l-neon-purple rounded-full animate-[spin_1s_linear_infinite_reverse]" />
+                    <div className="absolute inset-0 flex items-center justify-center font-mono text-xs text-white tracking-widest animate-pulse">
+                      {rarity === 5 ? 'ระดับตำนาน!' : rarity === 4 ? 'ระดับหายาก!' : 'กำลังถอดรหัส...'}
+                    </div>
                   </div>
-                </div>
-              </motion.div>
-            </RarityAnimation>
+                </motion.div>
+              </RarityAnimation>
+            </div>
           )}
 
           {phase === 'show' && (
@@ -119,8 +123,8 @@ export default function CardReveal({
                 </motion.div>
               )}
 
-              <CyberCard className={`p-0 overflow-hidden ${color.border} border-2 shadow-[0_0_50px_rgba(0,0,0,0.8)]`}>
-                <div className="aspect-[3/4] relative bg-cyber-dark">
+              <CyberCard className={`p-0 overflow-hidden ${color.border} border-2 ${color.glow || ''} shadow-[0_0_50px_rgba(0,0,0,0.8)]`}>
+                <div className="aspect-card relative bg-cyber-dark">
                   <img
                     src={char.imageUrl}
                     alt={char.name}
@@ -173,6 +177,10 @@ export default function CardReveal({
                 </div>
 
                 <div className="p-4 bg-cyber-black/90 border-t border-white/10">
+                  {/* Special Effect description by rarity */}
+                  <p className="text-white/60 text-xs font-mono mb-3 px-1">
+                    Special Effect: {char.specialEffect || (rarity === 5 ? 'ช่วยชีวิต (ขอยกเว้น/คำใบ้)' : rarity === 4 ? 'เลื่อนส่งงานได้ 1 วัน' : 'แลกของจากครูได้')}
+                  </p>
                   <CyberButton
                     onClick={onClose}
                     variant="primary"

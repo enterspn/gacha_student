@@ -8,16 +8,22 @@
     "build": "vite build",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "seed": "node scripts/seed.js",
-    "seed:students": "node scripts/seedStudents.js"
+    "seed:students": "node scripts/seedStudents.js",
+    "set-teacher-password": "node scripts/setTeacherPassword.js",
+    "process-images": "node process-images.js"
   },
   "dependencies": {
     "firebase": "^10.14.1",
     "framer-motion": "^11.11.17",
     "html5-qrcode": "^2.3.8",
+    "jsbarcode": "^3.12.3",
     "lucide-react": "^0.563.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.28.0"
+    "react-router-dom": "^6.28.0",
+    "sharp": "^0.34.5",
+    "three": "^0.182.0",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@eslint/js": "^9.13.0",

@@ -16,7 +16,8 @@ import {
   limit as firestoreLimit,
   Timestamp
 } from 'firebase/firestore'
-import { db } from './config'
+import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage'
+import { db, storage } from './config'
 
 const STUDENTS_COLLECTION = 'students'
 const CHARACTERS_COLLECTION = 'characters'
@@ -37,6 +38,30 @@ const REWARDS_COLLECTION = 'rewards'
 const REDEMPTIONS_COLLECTION = 'redemptions'
 const QUIZ_QUESTIONS_COLLECTION = 'quiz_questions'
 const DAILY_GAMES_COLLECTION = 'daily_games'
+const ANNOUNCEMENTS_COLLECTION = 'announcements'
+const TEACHERS_COLLECTION = 'teachers'
+const CARD_REDEMPTIONS_COLLECTION = 'card_redemptions'
+const REQUESTS_COLLECTION = 'requests'
+
+// ─────────────────────────────────────────────────────────────
+// Storage (อัพโหลดรูป)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * อัพโหลดไฟล์รูปไป Firebase Storage แล้วได้ URL
+ * @param {File} file - ไฟล์รูป (image/*)
+ * @param {string} folder - โฟลเดอร์ใน Storage เช่น 'characters', 'banners'
+ * @param {string} [customName] - ชื่อไฟล์ (ไม่ระบุจะใช้ timestamp)
+ * @returns {Promise<string>} URL ของรูปที่อัพโหลดแล้ว
+ */
+export async function uploadImage(file, folder = 'uploads', customName = '') {
+  const name = customName || `${Date.now()}_${file.name.replace(/\s/g, '_')}`
+  const path = `${folder}/${name}`
+  const storageRef = ref(storage, path)
+  await uploadBytesResumable(storageRef, file)
+  const url = await getDownloadURL(storageRef)
+  return url
+}
 
 // ─────────────────────────────────────────────────────────────
 // Student CRUD
@@ -79,16 +104,21 @@ export async function getStudent(studentId) {
 
 /**
  * Get or create student by studentId (for login / first access)
- * @param {string} studentId
+ * รหัสผ่านนักเรียน: ใช้เลขวันเดือนปีเกิด (ครูกรอกในช่อง วันเดือนปีเกิด)
+ * @param {string} studentId - รหัสประจำตัวนักเรียน
  * @param {string} name
+ * @param {string} [initialPassword] - รหัสผ่านเริ่มต้น (แนะนำเป็นวันเดือนปีเกิด เช่น 01022532)
+ * @param {string} [dob] - วันเดือนปีเกิด (เก็บในโปรไฟล์)
+ * @param {string} [classroom] - ห้องเรียน
  * @returns {Promise<object>}
  */
-export async function getOrCreateStudent(studentId, name = 'Student') {
+export async function getOrCreateStudent(studentId, name = 'Student', initialPassword = '', dob = '', classroom = '') {
   const existing = await getStudent(studentId)
   if (existing) return existing
 
-  // Create with default/empty values for new fields if using this legacy method
   const docRef = doc(collection(db, STUDENTS_COLLECTION))
+  const pwd = typeof initialPassword === 'string' ? initialPassword : ''
+  const dobVal = (typeof dob === 'string' && dob) ? dob : pwd
   const data = {
     studentId,
     name,
@@ -96,13 +126,103 @@ export async function getOrCreateStudent(studentId, name = 'Student') {
     inventory: [],
     pityCounter: 0,
     bannerPity: {},
-    password: '', // Should be updated later if needed
+    password: pwd,
     phone: '',
-    dob: '',
-    classroom: ''
+    dob: dobVal,
+    classroom: typeof classroom === 'string' ? classroom : ''
   }
   await setDoc(docRef, data)
   return { id: docRef.id, ...data }
+}
+
+/**
+ * Set (create or overwrite) a student with document ID = studentId for easy login.
+ * Use this when seeding from a list of names and IDs so doc ID matches Student ID.
+ * @param {string} studentId - Same as document ID
+ * @param {object} data - { name, points?: 160, pityCounter?: 0, inventory?: [], password?, dob?, classroom? }
+ * @returns {Promise<void>}
+ */
+export async function setStudentByStudentId(studentId, data = {}) {
+  const ref = doc(db, STUDENTS_COLLECTION, studentId)
+  const payload = {
+    studentId,
+    name: data.name ?? 'Student',
+    points: data.points ?? 160,
+    pityCounter: data.pityCounter ?? 0,
+    inventory: Array.isArray(data.inventory) ? data.inventory : [],
+    bannerPity: data.bannerPity ?? {},
+    password: data.password ?? '',
+    phone: data.phone ?? '',
+    dob: data.dob ?? '',
+    classroom: data.classroom ?? '',
+  }
+  await setDoc(ref, payload)
+}
+
+/**
+ * อัปเดตข้อมูลนักเรียน (ชื่อ ห้อง วันเดือนปีเกิด/รหัสผ่าน) โดยไม่เปลี่ยน points/inventory
+ * @param {string} studentDocId - Firestore document ID
+ * @param {object} updates - { name?, classroom?, dob?, password? }
+ */
+export async function updateStudentProfile(studentDocId, updates) {
+  const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
+  const snap = await getDoc(ref)
+  if (!snap.exists()) throw new Error('Student not found')
+  const allowed = {}
+  if (updates.name != null) allowed.name = String(updates.name)
+  if (updates.classroom != null) allowed.classroom = String(updates.classroom)
+  if (updates.dob != null) allowed.dob = String(updates.dob)
+  if (updates.password != null) allowed.password = String(updates.password)
+  if (Object.keys(allowed).length === 0) return
+  await updateDoc(ref, allowed)
+}
+
+/**
+ * นำเข้านักเรียนจาก array (ใช้จาก Excel/CSV) — มีอยู่แล้วจะอัปเดตชื่อ/ห้อง/รหัสผ่าน
+ * @param {Array<{ studentId: string, name: string, classroom?: string, dob?: string }>} rows - เรียงตามห้องได้
+ * @returns {Promise<{ created: number, updated: number, errors: string[] }>}
+ */
+export async function importStudents(rows) {
+  let created = 0
+  let updated = 0
+  const errors = []
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    const studentId = String(row.studentId ?? '').trim()
+    const name = String(row.name ?? '').trim() || `นักเรียน ${studentId}`
+    const classroom = String(row.classroom ?? '').trim()
+    const dob = String(row.dob ?? row.password ?? '').trim()
+    const password = dob || ''
+    if (!studentId) {
+      errors.push(`แถว ${i + 2}: ไม่มีรหัสประจำตัว`)
+      continue
+    }
+    try {
+      const existing = await getStudent(studentId)
+      if (existing) {
+        await updateStudentProfile(existing.id, { name, classroom, dob: dob || undefined, password: password || undefined })
+        updated++
+      } else {
+        await getOrCreateStudent(studentId, name, password, dob, classroom)
+        created++
+      }
+    } catch (e) {
+      errors.push(`แถว ${i + 2} (${studentId}): ${e.message}`)
+    }
+  }
+  return { created, updated, errors }
+}
+
+/**
+ * ตั้งหรือเปลี่ยนรหัสผ่านนักเรียน (ครูใช้)
+ * @param {string} studentDocId - Firestore document ID
+ * @param {string} newPassword
+ */
+export async function updateStudentPassword(studentDocId, newPassword) {
+  const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
+  const snap = await getDoc(ref)
+  if (!snap.exists()) throw new Error('Student not found')
+  await updateDoc(ref, { password: String(newPassword ?? '') })
 }
 
 /**
@@ -180,10 +300,16 @@ export async function performGachaUpdate(studentDocId, cost, newItems, newPityCo
   }))
   const updatedInventory = [...currentInventory, ...inventoryEntries]
 
+  const currentStats = data.stats || {}
+  const newTotalPulls = (currentStats.totalPulls ?? 0) + newItems.length
+  const newTotalPointsSpent = (currentStats.totalPointsSpent ?? 0) + cost
+
   // Build the update payload
   const updatePayload = {
     points: currentPoints - cost,
     inventory: updatedInventory,
+    'stats.totalPulls': newTotalPulls,
+    'stats.totalPointsSpent': newTotalPointsSpent,
   }
 
   if (bannerId) {
@@ -213,6 +339,18 @@ export async function getCharactersByTheme(theme) {
   )
   const snapshot = await getDocs(q)
   return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
+/**
+ * Get a single character by document ID
+ * @param {string} charId
+ * @returns {Promise<{ id: string, name: string, rarity: number, theme: string, imageUrl: string } | null>}
+ */
+export async function getCharacterById(charId) {
+  const ref = doc(db, CHARACTERS_COLLECTION, charId)
+  const snap = await getDoc(ref)
+  if (!snap.exists()) return null
+  return { id: snap.id, ...snap.data() }
 }
 
 /**
@@ -253,18 +391,6 @@ export async function updateCharacter(docId, data) {
 }
 
 /**
- * Get a single character by id
- * @param {string} charId
- * @returns {Promise<object | null>}
- */
-export async function getCharacterById(charId) {
-  const ref = doc(db, CHARACTERS_COLLECTION, charId)
-  const snap = await getDoc(ref)
-  if (!snap.exists()) return null
-  return { id: snap.id, ...snap.data() }
-}
-
-/**
  * Add characters to Firestore (for seed script - use from admin/script only)
  * @param {Array<{ id?: string, name: string, rarity: number, theme: string, imageUrl: string }>} characters
  */
@@ -295,6 +421,18 @@ export async function addCharacters(characters) {
  *
  * @returns {Promise<Array<object>>}
  */
+/**
+ * Get all banners (สำหรับระบบครู — แสดงทั้งเปิด/ปิด)
+ */
+export async function getAllBanners() {
+  const q = query(
+    collection(db, BANNERS_COLLECTION),
+    orderBy('sortOrder', 'asc')
+  )
+  const snapshot = await getDocs(q)
+  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
 export async function getActiveBanners() {
   const q = query(
     collection(db, BANNERS_COLLECTION),
@@ -308,7 +446,6 @@ export async function getActiveBanners() {
     .map((d) => ({ id: d.id, ...d.data() }))
     .filter((banner) => {
       if (banner.type === 'limited') {
-        // Limited banners must be within their date range
         if (banner.endDate && banner.endDate < now) return false
         if (banner.startDate && banner.startDate > now) return false
       }
@@ -375,6 +512,141 @@ export async function toggleBannerActive(bannerId, active) {
   await updateDoc(ref, {
     active,
     updatedAt: new Date().toISOString(),
+  })
+}
+
+// ─────────────────────────────────────────────────────────────
+// Card Redemptions (ใช้การ์ด R/SR/SSR แลกของ / เลื่อนส่งงาน / ช่วยชีวิต)
+// type: 'exchange' (R แลกปากกา/ยางลบ), 'extend' (SR เลื่อนส่งงาน 1 วัน), 'lifeline' (SSR ช่วยชีวิต)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Create a card redemption: remove one card from student inventory and add redemption request.
+ * @param {string} studentDocId - Student Firestore doc ID
+ * @param {string} studentName - Student display name
+ * @param {string} charId - Character document ID to use
+ * @param {string} theme - Theme of the character
+ * @param {'exchange'|'extend'|'lifeline'} type - Redemption type (R/SR/SSR)
+ * @param {string} [note] - Optional note from student
+ * @returns {Promise<string>} Redemption document ID
+ */
+export async function createCardRedemption(studentDocId, studentName, charId, theme, type, note = '') {
+  const char = await getCharacterById(charId)
+  if (!char) throw new Error('ไม่พบตัวละคร')
+  const rarity = char.rarity ?? 3
+  const allowedTypes = { 3: ['exchange'], 4: ['extend'], 5: ['lifeline'] }
+  const allowed = allowedTypes[rarity] || []
+  if (!allowed.includes(type)) throw new Error(`การ์ดระดับนี้ใช้สำหรับ: ${allowed.join(', ')} เท่านั้น`)
+
+  const studentRef = doc(db, STUDENTS_COLLECTION, studentDocId)
+  const now = new Date().toISOString()
+
+  return await runTransaction(db, async (tx) => {
+    const snap = await tx.get(studentRef)
+    if (!snap.exists()) throw new Error('ไม่พบนักเรียน')
+    const data = snap.data()
+    const inventory = [...(data.inventory || [])]
+    const idx = inventory.findIndex((i) => i.charId === charId && i.theme === theme)
+    if (idx === -1) throw new Error('คุณไม่มีการ์ดตัวนี้ในคลัง')
+    inventory.splice(idx, 1)
+    tx.update(studentRef, { inventory })
+
+    const redemptionRef = doc(collection(db, CARD_REDEMPTIONS_COLLECTION))
+    tx.set(redemptionRef, {
+      studentId: studentDocId,
+      studentName: studentName || data.name || '',
+      charId,
+      theme,
+      characterName: char.name || '',
+      rarity,
+      type,
+      status: 'pending',
+      note: note || '',
+      createdAt: now,
+    })
+    return redemptionRef.id
+  })
+}
+
+/**
+ * Get card redemptions (for teacher dashboard). Filter by status if provided (client-side to avoid composite index).
+ * @param {{ status?: 'pending'|'approved'|'rejected' }} [opts]
+ * @returns {Promise<Array<object>>}
+ */
+export async function getCardRedemptions(opts = {}) {
+  const q = query(
+    collection(db, CARD_REDEMPTIONS_COLLECTION),
+    orderBy('createdAt', 'desc')
+  )
+  const snapshot = await getDocs(q)
+  let list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+  if (opts.status) list = list.filter((r) => r.status === opts.status)
+  return list
+}
+
+/**
+ * Resolve a card redemption (approve or reject). Teacher only.
+ * @param {string} redemptionId
+ * @param {'approved'|'rejected'} status
+ * @param {string} [resolvedBy] - Teacher ID/name
+ */
+export async function resolveCardRedemption(redemptionId, status, resolvedBy = '') {
+  const ref = doc(db, CARD_REDEMPTIONS_COLLECTION, redemptionId)
+  await updateDoc(ref, {
+    status,
+    resolvedAt: new Date().toISOString(),
+    resolvedBy: resolvedBy || null,
+  })
+}
+
+// ─────────────────────────────────────────────────────────────
+// Requests (simple Use Card → 5-star: studentName, cardName, effect, status)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Create a request when student uses a 5-star card (e.g. Skip Homework).
+ * @param {string} studentId - Student document ID
+ * @param {string} studentName
+ * @param {string} cardName - Character/card name
+ * @param {string} effect - e.g. 'Skip Homework'
+ * @returns {Promise<string>} Request document ID
+ */
+export async function createRequest(studentId, studentName, cardName, effect) {
+  const ref = doc(collection(db, REQUESTS_COLLECTION))
+  await setDoc(ref, {
+    studentId,
+    studentName: studentName || '',
+    cardName: cardName || '',
+    effect: effect || 'Skip Homework',
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  })
+  return ref.id
+}
+
+/**
+ * Get all requests (for admin/teacher).
+ * @param {{ status?: 'pending'|'approved'|'rejected' }} [opts]
+ */
+export async function getRequests(opts = {}) {
+  const q = query(
+    collection(db, REQUESTS_COLLECTION),
+    orderBy('createdAt', 'desc')
+  )
+  const snapshot = await getDocs(q)
+  let list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+  if (opts.status) list = list.filter((r) => r.status === opts.status)
+  return list
+}
+
+/**
+ * Update request status (approve/reject).
+ */
+export async function updateRequestStatus(requestId, status) {
+  const ref = doc(db, REQUESTS_COLLECTION, requestId)
+  await updateDoc(ref, {
+    status,
+    resolvedAt: new Date().toISOString(),
   })
 }
 
@@ -682,6 +954,40 @@ export async function getAllActiveQuests() {
   )
   const snapshot = await getDocs(q)
   return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
+/**
+ * Get all quests (สำหรับครู — ทั้งเปิดและปิด)
+ */
+export async function getAllQuests() {
+  const q = query(collection(db, QUESTS_COLLECTION), orderBy('sortOrder', 'asc'))
+  const snapshot = await getDocs(q)
+  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
+export async function createQuest(data) {
+  const docRef = await addDoc(collection(db, QUESTS_COLLECTION), {
+    name: data.name || '',
+    description: data.description || '',
+    type: data.type || 'daily',
+    requirementType: data.requirementType || 'login',
+    requirementValue: data.requirementValue || {},
+    rewardType: data.rewardType || 'points',
+    rewardValue: data.rewardValue ?? 0,
+    isActive: data.isActive !== false,
+    isClaimable: !!data.isClaimable,
+    sortOrder: data.sortOrder ?? 0,
+  })
+  return docRef.id
+}
+
+export async function updateQuest(questId, data) {
+  const ref = doc(db, QUESTS_COLLECTION, questId)
+  await updateDoc(ref, data)
+}
+
+export async function deleteQuest(questId) {
+  await deleteDoc(doc(db, QUESTS_COLLECTION, questId))
 }
 
 /**
@@ -2524,6 +2830,33 @@ export async function getShopItems() {
   return snapshot.docs.map(d => ({ id: d.id, ...d.data() }))
 }
 
+export async function createShopItem(data) {
+  const docRef = await addDoc(collection(db, SHOP_ITEMS_COLLECTION), {
+    name: data.name || '',
+    description: data.description || '',
+    cost: data.cost ?? 0,
+    costType: data.costType || 'stardust',
+    type: data.type || 'gacha_ticket',
+    icon: data.icon || '🎁',
+    stock: data.stock ?? -1,
+    ...(data.rarity != null && { rarity: data.rarity }),
+    ...(data.pulls != null && { pulls: data.pulls }),
+    ...(data.duration != null && { duration: data.duration }),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  })
+  return docRef.id
+}
+
+export async function updateShopItem(itemId, data) {
+  const ref = doc(db, SHOP_ITEMS_COLLECTION, itemId)
+  await updateDoc(ref, { ...data, updatedAt: new Date().toISOString() })
+}
+
+export async function deleteShopItem(itemId) {
+  await deleteDoc(doc(db, SHOP_ITEMS_COLLECTION, itemId))
+}
+
 /**
  * Purchase a shop item
  * @param {string} studentId - Firestore doc ID
@@ -3076,4 +3409,149 @@ export async function getQuizQuestions(category = null, count = 5) {
   // Shuffle and return random questions
   const shuffled = allQuestions.sort(() => Math.random() - 0.5)
   return shuffled.slice(0, count)
+}
+
+/**
+ * Get all quiz questions (สำหรับระบบครู)
+ */
+export async function getAllQuizQuestions() {
+  const snapshot = await getDocs(collection(db, QUIZ_QUESTIONS_COLLECTION))
+  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
+/**
+ * Add a quiz question (ครูเพิ่มคำถามเกมรายวัน)
+ * @param {object} data - { question, options: string[], correctIndex: number, category: string }
+ */
+export async function addQuizQuestion(data) {
+  const { question, options, correctIndex, category } = data
+  if (!question || !Array.isArray(options) || options.length < 2 || typeof correctIndex !== 'number') {
+    throw new Error('กรุณากรอกคำถาม ตัวเลือกอย่างน้อย 2 ข้อ และระบุคำตอบที่ถูก')
+  }
+  const docRef = await addDoc(collection(db, QUIZ_QUESTIONS_COLLECTION), {
+    question: String(question),
+    options: options.map((o) => String(o)),
+    correctIndex: Math.max(0, Math.min(correctIndex, options.length - 1)),
+    category: String(category || 'general'),
+  })
+  return docRef.id
+}
+
+/**
+ * Add multiple quiz questions (นำเข้าจากภายนอก)
+ * @param {Array<{ question: string, options: string[], correctIndex: number, category?: string }>} list
+ */
+export async function addQuizQuestionsBulk(list) {
+  const added = []
+  for (const item of list) {
+    if (!item.question || !Array.isArray(item.options) || item.options.length < 2) continue
+    const correctIndex = Math.max(0, Math.min(Number(item.correctIndex) || 0, item.options.length - 1))
+    const docRef = await addDoc(collection(db, QUIZ_QUESTIONS_COLLECTION), {
+      question: String(item.question).trim(),
+      options: item.options.map((o) => String(o).trim()).filter(Boolean),
+      correctIndex,
+      category: String(item.category || 'general'),
+    })
+    added.push(docRef.id)
+  }
+  return added
+}
+
+/**
+ * Delete a quiz question
+ */
+export async function deleteQuizQuestion(questionId) {
+  await deleteDoc(doc(db, QUIZ_QUESTIONS_COLLECTION, questionId))
+}
+
+// ─────────────────────────────────────────────────────────────
+// Announcements (ครูโพสต์ ประกาศ — นักเรียนเห็นบนโฮม/แถบ)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Get all announcements (for teacher dashboard)
+ */
+export async function getAllAnnouncements() {
+  const q = query(
+    collection(db, ANNOUNCEMENTS_COLLECTION),
+    orderBy('createdAt', 'desc')
+  )
+  const snapshot = await getDocs(q)
+  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
+/**
+ * Get the latest active announcement (for students on Home/Navbar)
+ */
+export async function getLatestActiveAnnouncement() {
+  const q = query(
+    collection(db, ANNOUNCEMENTS_COLLECTION),
+    orderBy('createdAt', 'desc'),
+    firestoreLimit(20)
+  )
+  const snapshot = await getDocs(q)
+  const active = snapshot.docs.find((d) => d.data().isActive !== false)
+  return active ? { id: active.id, ...active.data() } : null
+}
+
+export async function createAnnouncement(data) {
+  const docRef = await addDoc(collection(db, ANNOUNCEMENTS_COLLECTION), {
+    title: data.title || '',
+    body: data.body || '',
+    isActive: data.isActive !== false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  })
+  return docRef.id
+}
+
+export async function updateAnnouncement(id, data) {
+  const ref = doc(db, ANNOUNCEMENTS_COLLECTION, id)
+  await updateDoc(ref, {
+    ...(data.title != null && { title: data.title }),
+    ...(data.body != null && { body: data.body }),
+    ...(data.isActive != null && { isActive: data.isActive }),
+    updatedAt: new Date().toISOString(),
+  })
+}
+
+export async function deleteAnnouncement(id) {
+  await deleteDoc(doc(db, ANNOUNCEMENTS_COLLECTION, id))
+}
+
+// ─────────────────────────────────────────────────────────────
+// Teachers / Admins (ครูเพิ่มแอดมินได้)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Get all teacher/admin IDs (รหัสที่ถือว่าเป็นครู/แอดมิน)
+ * @returns {Promise<Array<{ id: string, teacherId: string, name?: string, createdAt?: string }>>}
+ */
+export async function getTeachers() {
+  const snapshot = await getDocs(collection(db, TEACHERS_COLLECTION))
+  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
+/**
+ * Add a teacher/admin by student ID (รหัสนั้นต้องมีบัญชีนักเรียนแล้ว ใช้ล็อกอินเหมือนนักเรียน)
+ * @param {string} teacherId - รหัสประจำตัว เช่น T002
+ * @param {string} [name] - ชื่อแสดง (ถ้ามี)
+ */
+export async function addTeacher(teacherId, name = '') {
+  const id = String(teacherId).trim().toUpperCase()
+  if (!id) throw new Error('กรุณาระบุรหัสแอดมิน')
+  const ref = doc(db, TEACHERS_COLLECTION, id)
+  await setDoc(ref, {
+    teacherId: id,
+    name: name || id,
+    createdAt: new Date().toISOString()
+  })
+}
+
+/**
+ * Remove teacher/admin
+ * @param {string} teacherId - document ID ใน collection teachers
+ */
+export async function deleteTeacher(teacherId) {
+  await deleteDoc(doc(db, TEACHERS_COLLECTION, teacherId))
 }

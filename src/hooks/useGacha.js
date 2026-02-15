@@ -3,6 +3,7 @@ import {
   getCharactersByTheme,
   performGachaUpdate,
   getStudentBannerPity,
+  addRecentActivity,
 } from '../firebase/services'
 import { rollMultiple, COST_SINGLE, COST_TEN } from '../utils/gachaEngine'
 import { useAuth } from '../contexts/AuthContext'
@@ -89,6 +90,14 @@ export function useGacha(theme, { bannerId, bannerData } = {}) {
         await performGachaUpdate(user.id, cost, newItems, newPityCounter, bannerId)
         setLastResults(results)
         await refreshUser(user.id)
+        // Record each pull for "กิจกรรมล่าสุด" on profile
+        const name = (c) => (c && c.char && c.char.name) ? c.char.name : 'ตัวละคร'
+        await Promise.all(results.map((r) => addRecentActivity(user.id, 'pull', {
+          characterName: name(r),
+          rarity: r.rarity,
+          theme: (r.char && r.char.theme) || theme,
+          bannerId: bannerId || null,
+        })))
         return results
       } catch (e) {
         setError(e.message ?? 'Summon failed')

@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import { Flame, Calendar, Settings, Crown } from 'lucide-react'
+import { getTitleById } from '../../constants/titles'
 
 export default function ProfileHeader({
   student,
@@ -70,10 +71,10 @@ export default function ProfileHeader({
               <div>
                 <h1 className="text-3xl font-display font-bold text-white flex items-center gap-3">
                   {student?.name || 'ไม่ระบุชื่อ'}
-                  {student?.profile?.title && (
+                  {(getTitleById(student?.profile?.title)?.name || student?.profile?.title) && (
                     <span className="text-sm px-2 py-1 bg-neon-yellow/20 border border-neon-yellow text-neon-yellow rounded font-mono">
                       <Crown className="w-4 h-4 inline mr-1" />
-                      {student.profile.title}
+                      {getTitleById(student?.profile?.title)?.name || student?.profile?.title}
                     </span>
                   )}
                 </h1>

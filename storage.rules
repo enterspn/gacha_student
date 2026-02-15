@@ -1,0 +1,18 @@
+rules_version = '2';
+// อัพโหลดรูปตัวละคร/แบนเนอร์ — deploy: firebase deploy --only storage
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /characters/{allPaths=**} {
+      allow read: if true;
+      allow write: if true;
+    }
+    match /banners/{allPaths=**} {
+      allow read: if true;
+      allow write: if true;
+    }
+    match /uploads/{allPaths=**} {
+      allow read: if true;
+      allow write: if true;
+    }
+  }
+}
