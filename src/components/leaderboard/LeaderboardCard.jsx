@@ -66,9 +66,9 @@ export default function LeaderboardCard({ entry, type, isCurrentUser = false }) 
       onClick={handleClick}
       className={`
         relative flex items-center gap-4 p-4 rounded-lg border-2 cursor-pointer
-        transition-all duration-300 ${getBorderClass(entry.rank, isOwn)}
-        ${getBgClass(entry.rank, isOwn)}
-        ${isOwn ? 'ring-2 ring-neon-blue/30' : ''}
+        transition-all duration-300         ${getBorderClass(entry.rank, isOwnProfile)}
+        ${getBgClass(entry.rank, isOwnProfile)}
+        ${isOwnProfile ? 'ring-2 ring-neon-blue/30' : ''}
       `}
     >
       {/* Rank Display */}
@@ -108,10 +108,10 @@ export default function LeaderboardCard({ entry, type, isCurrentUser = false }) 
       {/* Name and Info */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <h3 className={`font-display font-bold truncate ${isOwn ? 'text-neon-blue' : 'text-white'}`}>
+          <h3 className={`font-display font-bold truncate ${isOwnProfile ? 'text-neon-blue' : 'text-white'}`}>
             {entry.name || 'ไม่ระบุชื่อ'}
           </h3>
-          {isOwn && (
+          {isOwnProfile && (
             <span className="px-2 py-0.5 text-xs font-mono bg-neon-blue/20 text-neon-blue rounded">
               คุณ
             </span>

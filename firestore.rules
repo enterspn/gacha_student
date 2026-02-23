@@ -1,5 +1,9 @@
-// ต้อง deploy กฎนี้ไปที่ Firebase: firebase deploy --only firestore:rules
-// ถ้าไม่ deploy จะขึ้น "Missing or insufficient permissions" ตอนแอปอ่าน Firestore
+// Deploy: firebase deploy --only firestore:rules
+// สถานะปัจจุบัน: อนุญาต read/write กว้าง (เหมาะสำหรับ dev/demo)
+// Production: ควรจำกัดการเขียน collection ของครู (point_templates, behavior_categories,
+//   announcements, teachers, characters, banners, quests, shop_items ฯลฯ) ให้เฉพาะผู้ที่อยู่ใน
+//   collection teachers (เช่นใช้ get(/databases/$(database)/documents/teachers/$(request.auth.uid)))
+//   และจำกัด students ให้ผู้ใช้แก้เฉพาะ document ของตัวเอง (request.auth.uid ตรงกับ owner)
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -73,5 +77,9 @@ service cloud.firestore {
     match /card_redemptions/{id} { allow read, write: if true; }
     // Requests (Use Card 5★ → Admin Notifications)
     match /requests/{id} { allow read, write: if true; }
+    // Ability System: นักเรียนใช้ ability → ครูดูใน Admin
+    match /admin_notifications/{id} { allow read, write: if true; }
+    // Rare Cards (การ์ดแรร์ 6★ — ครูสร้าง/มอบให้นักเรียน)
+    match /rare_cards/{id} { allow read, write: if true; }
   }
 }

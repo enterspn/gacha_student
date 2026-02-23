@@ -164,7 +164,7 @@ export default function AlbumFilters({
           )}
           {searchQuery && (
             <span className="px-2 py-0.5 text-xs bg-blue-500/20 border border-blue-500/50 text-blue-400 rounded flex items-center gap-1">
-              "{searchQuery}"
+              &quot;{searchQuery}&quot;
               <button
                 onClick={() => onSearchChange('')}
                 className="hover:text-white ml-1"

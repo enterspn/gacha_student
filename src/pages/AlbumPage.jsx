@@ -6,11 +6,11 @@ import AlbumGrid from '../components/album/AlbumGrid'
 import AlbumFilters from '../components/album/AlbumFilters'
 import SetBonusCard from '../components/album/SetBonusCard'
 import { useAuth } from '../contexts/AuthContext'
-import { getAlbumData, getSetBonuses } from '../firebase/services'
+import { getAlbumData, getSetBonuses, useCardAbility } from '../firebase/services'
 import { Loader2, Trophy, Sparkles } from 'lucide-react'
 
 export default function AlbumPage() {
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const [loading, setLoading] = useState(true)
   const [albumData, setAlbumData] = useState(null)
   const [setBonuses, setSetBonuses] = useState([])
@@ -21,6 +21,9 @@ export default function AlbumPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showWishlistOnly, setShowWishlistOnly] = useState(false)
   const [selectedCharacter, setSelectedCharacter] = useState(null)
+  const [pendingUseCharacter, setPendingUseCharacter] = useState(null)
+  const [useCardSubmitting, setUseCardSubmitting] = useState(false)
+  const [useCardError, setUseCardError] = useState(null)
 
   const loadData = useCallback(async () => {
     if (!user?.id) return
@@ -43,6 +46,27 @@ export default function AlbumPage() {
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  const handleUseCardConfirm = useCallback(async () => {
+    if (!pendingUseCharacter || !user?.id) return
+    setUseCardSubmitting(true)
+    setUseCardError(null)
+    try {
+      await useCardAbility(
+        user.id,
+        user.name || user.studentId || '',
+        pendingUseCharacter.id,
+        pendingUseCharacter.theme || 'football'
+      )
+      await refreshUser(user.id)
+      await loadData()
+      setPendingUseCharacter(null)
+    } catch (e) {
+      setUseCardError(e?.message || 'ใช้การ์ดไม่สำเร็จ')
+    } finally {
+      setUseCardSubmitting(false)
+    }
+  }, [pendingUseCharacter, user?.id, user?.name, user?.studentId, refreshUser, loadData])
 
   // Filter characters based on current filters
   const filteredCharacters = useMemo(() => {
@@ -197,6 +221,8 @@ export default function AlbumPage() {
                 progress={albumData.progress}
                 onCharacterClick={handleCharacterClick}
                 onWishlistToggle={handleWishlistToggle}
+                onUseCard={setPendingUseCharacter}
+                studentDocId={user?.id}
               />
             )}
 
@@ -228,6 +254,8 @@ export default function AlbumPage() {
                         }}
                         onCharacterClick={handleCharacterClick}
                         onWishlistToggle={handleWishlistToggle}
+                        onUseCard={setPendingUseCharacter}
+                        studentDocId={user?.id}
                       />
                     </motion.div>
                   )
@@ -263,6 +291,8 @@ export default function AlbumPage() {
                         }}
                         onCharacterClick={handleCharacterClick}
                         onWishlistToggle={handleWishlistToggle}
+                        onUseCard={setPendingUseCharacter}
+                        studentDocId={user?.id}
                       />
                     </motion.div>
                   )
@@ -277,7 +307,29 @@ export default function AlbumPage() {
                 progress={albumData.progress}
                 onCharacterClick={handleCharacterClick}
                 onWishlistToggle={handleWishlistToggle}
+                onUseCard={setPendingUseCharacter}
+                studentDocId={user?.id}
               />
+            )}
+
+            {/* Use Card confirmation modal */}
+            {pendingUseCharacter && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" onClick={() => !useCardSubmitting && setPendingUseCharacter(null)}>
+                <div className="bg-cyber-dark border border-amber-500/30 rounded-2xl p-6 max-w-sm w-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                  <h3 className="text-lg font-bold text-white mb-2">ใช้ความสามารถการ์ด</h3>
+                  <p className="text-white/80 text-sm mb-2">{pendingUseCharacter.name}</p>
+                  <p className="text-amber-300 text-xs mb-1 font-semibold">{pendingUseCharacter.ability_name}</p>
+                  <p className="text-white/60 text-xs mb-4">{pendingUseCharacter.ability_description}</p>
+                  <p className="text-white/90 text-sm mb-4">ต้องการใช้ความสามารถการ์ดนี้หรือไม่? (ใช้ได้ครั้งเดียวต่อใบ)</p>
+                  {useCardError && <p className="text-red-400 text-xs mb-2">{useCardError}</p>}
+                  <div className="flex gap-2">
+                    <button type="button" onClick={handleUseCardConfirm} disabled={useCardSubmitting} className="flex-1 py-2 rounded-lg bg-amber-500 text-slate-900 font-bold text-sm hover:bg-amber-400 disabled:opacity-50">
+                      {useCardSubmitting ? 'กำลังดำเนินการ...' : 'ยืนยันใช้'}
+                    </button>
+                    <button type="button" onClick={() => !useCardSubmitting && setPendingUseCharacter(null)} className="py-2 px-4 rounded-lg border border-white/20 text-white/80 text-sm hover:bg-white/10">ยกเลิก</button>
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* Set Bonuses Section */}

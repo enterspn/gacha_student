@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Trophy, BookOpen, ArrowLeftRight, ShoppingBag, Gamepad2, Menu, X, Home, User, BarChart3, Gift } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import LoginStreakBadge, { QuestNotificationBadge } from '../login/LoginStreakBadge'
-import { getStudentQuests, getDailyGameStatus, getTeachers } from '../../firebase/services'
+import { getStudentQuests, getDailyGameStatus, getTeachers, getStudentTradeNotifications } from '../../firebase/services'
 
 export default function Navbar() {
   const { user, logout } = useAuth()
@@ -12,6 +12,7 @@ export default function Navbar() {
   const location = useLocation()
   const [claimableQuests, setClaimableQuests] = useState(0)
   const [availableGames, setAvailableGames] = useState(0)
+  const [pendingTradeCount, setPendingTradeCount] = useState(0)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [teacherIds, setTeacherIds] = useState([])
 
@@ -33,6 +34,10 @@ export default function Navbar() {
         const gameStatus = await getDailyGameStatus(user.id)
         const available = Object.values(gameStatus).filter(g => !g.played).length
         setAvailableGames(available)
+
+        // Fetch unread trade notifications
+        const tradeNotifs = await getStudentTradeNotifications(user.id)
+        setPendingTradeCount(tradeNotifs.length)
       } catch (err) {
         console.error('Error fetching data:', err)
       }
@@ -63,7 +68,7 @@ export default function Navbar() {
     { to: '/leaderboard', icon: Trophy, label: 'อันดับ' },
     { to: '/album', icon: BookOpen, label: 'อัลบั้ม' },
     { to: '/use-card', icon: Gift, label: 'ใช้การ์ด' },
-    { to: '/trading', icon: ArrowLeftRight, label: 'แลกเปลี่ยน' },
+    { to: '/trading', icon: ArrowLeftRight, label: 'แลกเปลี่ยน', badge: pendingTradeCount },
     { to: '/shop', icon: ShoppingBag, label: 'ร้านค้า' },
     { to: '/stats', icon: BarChart3, label: 'สถิติ' },
     { to: '/profile', icon: User, label: 'โปรไฟล์' },
@@ -146,7 +151,12 @@ export default function Navbar() {
                   <span className="text-white/60 group-hover:text-neon-purple text-sm uppercase tracking-wider">อัลบั้ม</span>
                 </Link>
                 <Link to="/trading" className="flex items-center gap-2 px-3 py-1 rounded bg-cyber-dark border border-white/10 hover:border-neon-pink/50 transition-colors group">
-                  <ArrowLeftRight className="w-4 h-4 text-white/60 group-hover:text-neon-pink" />
+                  <div className="relative">
+                    <ArrowLeftRight className="w-4 h-4 text-white/60 group-hover:text-neon-pink" />
+                    {pendingTradeCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 bg-neon-pink rounded-full text-[10px] font-bold flex items-center justify-center text-white animate-pulse">{pendingTradeCount}</span>
+                    )}
+                  </div>
                   <span className="text-white/60 group-hover:text-neon-pink text-sm uppercase tracking-wider">แลกเปลี่ยน</span>
                 </Link>
                 <Link to="/shop" className="flex items-center gap-2 px-3 py-1 rounded bg-cyber-dark border border-white/10 hover:border-neon-yellow/50 transition-colors group">

@@ -52,7 +52,7 @@ export default function BarcodePrintModal({ isOpen, onClose, students = [] }) {
         svg { display:block; max-width:100%; }
       </style></head><body>
       <div class="grid">${cards}</div>
-      <script>window.onload=function(){ setTimeout(function(){ window.print(); }, 400); };<\/script>
+      <script>window.onload=function(){ setTimeout(function(){ window.print(); }, 400); };</script>
       </body></html>`
     const w = window.open('', '_blank', 'width=900,height=700')
     if (!w) {

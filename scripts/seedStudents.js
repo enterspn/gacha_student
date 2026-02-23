@@ -2,19 +2,12 @@
  * สร้างข้อมูลจำลองนักเรียนและครู
  * รัน: npm run seed:students
  * (ต้องรัน npm run seed ก่อน เพื่อมีตัวละครใน Firestore)
+ *
+ * ต้องมี .env ที่ชี้ไปโปรเจกต์ gacha-school และ deploy Firestore rules ที่อนุญาต read/write students
  */
-import 'dotenv/config'
+import { firebaseConfig } from './firebaseSeedConfig.js'
 import { initializeApp } from 'firebase/app'
 import { getFirestore, doc, setDoc, getDocs, collection, query, where, updateDoc } from 'firebase/firestore'
-
-const firebaseConfig = {
-  apiKey: process.env.VITE_FIREBASE_API_KEY,
-  authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.VITE_FIREBASE_APP_ID,
-}
 
 // ตัวอย่างตัวละครที่ใช้ใส่ใน inventory (ต้องมีใน collection characters แล้ว)
 const SAMPLE_CHAR_IDS = [
@@ -67,13 +60,9 @@ const TEACHERS_SEED = [
 ]
 
 async function run() {
-  if (!process.env.VITE_FIREBASE_API_KEY || !process.env.VITE_FIREBASE_PROJECT_ID) {
-    console.error('กรุณาตั้งค่า VITE_FIREBASE_* ในไฟล์ .env ก่อน')
-    process.exit(1)
-  }
-
   const app = initializeApp(firebaseConfig)
   const db = getFirestore(app)
+  console.log('เชื่อมต่อ Firestore โปรเจกต์:', firebaseConfig.projectId)
 
   console.log('กำลังสร้าง/อัปเดตข้อมูลนักเรียน...')
   for (const s of STUDENTS_SEED) {
@@ -123,6 +112,13 @@ async function run() {
 }
 
 run().catch((e) => {
-  console.error(e)
+  if (e?.code === 'permission-denied' || e?.message?.includes('PERMISSION_DENIED')) {
+    console.error('PERMISSION_DENIED: Firestore ปฏิเสธการเขียน')
+    console.error('1. ตรวจสอบว่า .env ชี้ไปโปรเจกต์ gacha-school (VITE_FIREBASE_PROJECT_ID=gacha-school)')
+    console.error('2. ใน Firebase Console → Firestore → Rules วางกฎจากไฟล์ firestore.rules แล้วกดเผยแพร่')
+    console.error('   หรือรัน: firebase deploy --only firestore:rules')
+  } else {
+    console.error(e)
+  }
   process.exit(1)
 })

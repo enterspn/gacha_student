@@ -12,7 +12,9 @@ import {
   getTradeRequests,
   acceptTrade,
   rejectTrade,
-  cancelTrade
+  cancelTrade,
+  getStudentTradeNotifications,
+  markStudentTradeNotificationsRead
 } from '../firebase/services';
 
 export default function TradingPage() {
@@ -22,12 +24,26 @@ export default function TradingPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('pending'); // 'pending' or 'history'
   const [refreshing, setRefreshing] = useState(false);
+  const [newTradeNotifications, setNewTradeNotifications] = useState([]);
 
   useEffect(() => {
     if (user?.id) {
       loadPendingTrades();
+      loadTradeNotifications();
     }
   }, [user?.id]);
+
+  const loadTradeNotifications = async () => {
+    try {
+      const notifs = await getStudentTradeNotifications(user.id);
+      setNewTradeNotifications(notifs);
+      if (notifs.length > 0) {
+        await markStudentTradeNotificationsRead(user.id);
+      }
+    } catch (error) {
+      console.error('Error loading trade notifications:', error);
+    }
+  };
 
   const loadPendingTrades = async () => {
     try {
@@ -159,6 +175,20 @@ export default function TradingPage() {
               </CyberButton>
             </div>
           </motion.div>
+
+          {/* New Trade Notification Banner */}
+          {newTradeNotifications.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="p-4 rounded-xl bg-neon-pink/10 border border-neon-pink/40 flex items-center gap-3"
+            >
+              <div className="w-2.5 h-2.5 rounded-full bg-neon-pink animate-pulse flex-shrink-0" />
+              <p className="font-mono text-sm text-neon-pink">
+                มีคำขอแลกเปลี่ยนใหม่ {newTradeNotifications.length} รายการ จากเพื่อนนักเรียน — ตรวจสอบด้านล่างได้เลย
+              </p>
+            </motion.div>
+          )}
 
           {/* Trade Rules Panel */}
           <motion.div

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Award, MessageSquare, QrCode, TrendingUp, TrendingDown, Flame, Lock, Barcode, Edit3, Trash2 } from 'lucide-react'
+import { X, Award, MessageSquare, QrCode, TrendingUp, TrendingDown, Flame, Lock, Barcode, Edit3, Trash2, Gift } from 'lucide-react'
 import { getStudentBehaviorLog, getStudentBehaviorStats, updateStudentProfile } from '../../firebase/services'
 import BehaviorLogEntry from './BehaviorLogEntry'
 import StudentBarcode from './StudentBarcode'
@@ -16,6 +16,7 @@ const StudentDetailModal = ({
   student,
   onAwardPoints,
   onLogBehavior,
+  onGiveCard,
   onGenerateQR,
   onSetPassword,
   onPrintBarcode,
@@ -292,6 +293,16 @@ const StudentDetailModal = ({
                   <MessageSquare className="w-5 h-5" />
                   บันทึกพฤติกรรม
                 </button>
+
+                {onGiveCard && (
+                  <button
+                    onClick={() => onGiveCard()}
+                    className="flex items-center justify-center gap-2 px-6 py-4 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold rounded-xl transition-all"
+                  >
+                    <Gift className="w-5 h-5" />
+                    มอบการ์ดแรร์
+                  </button>
+                )}
 
                 <button
                   onClick={() => onGenerateQR(student.id)}

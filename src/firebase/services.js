@@ -42,6 +42,8 @@ const ANNOUNCEMENTS_COLLECTION = 'announcements'
 const TEACHERS_COLLECTION = 'teachers'
 const CARD_REDEMPTIONS_COLLECTION = 'card_redemptions'
 const REQUESTS_COLLECTION = 'requests'
+const ADMIN_NOTIFICATIONS_COLLECTION = 'admin_notifications'
+const RARE_CARDS_COLLECTION = 'rare_cards'
 
 // ─────────────────────────────────────────────────────────────
 // Storage (อัพโหลดรูป)
@@ -123,6 +125,7 @@ export async function getOrCreateStudent(studentId, name = 'Student', initialPas
     studentId,
     name,
     points: 0,
+    stardust: 0,
     inventory: [],
     pityCounter: 0,
     bannerPity: {},
@@ -297,6 +300,7 @@ export async function performGachaUpdate(studentDocId, cost, newItems, newPityCo
     charId,
     theme,
     obtainedAt,
+    isUsed: false,
   }))
   const updatedInventory = [...currentInventory, ...inventoryEntries]
 
@@ -321,6 +325,29 @@ export async function performGachaUpdate(studentDocId, cost, newItems, newPityCo
   }
 
   await updateDoc(ref, updatePayload)
+}
+
+/**
+ * ครูมอบการ์ด (ตัวละคร) ให้นักเรียนโดยตรง — ไม่หักแต้ม
+ * @param {string} studentDocId - Student document ID (Firestore)
+ * @param {object} character - { id, name?, theme, rarity } จาก getAllCharacters
+ * @returns {Promise<void>}
+ */
+export async function giveCardToStudent(studentDocId, character) {
+  const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
+  const snap = await getDoc(ref)
+  if (!snap.exists()) throw new Error('ไม่พบนักเรียน')
+  const data = snap.data()
+  const currentInventory = data.inventory ?? []
+  const obtainedAt = new Date().toISOString()
+  const entry = {
+    charId: character.id,
+    theme: character.theme || 'football',
+    rarity: character.rarity ?? 3,
+    obtainedAt,
+    isUsed: false,
+  }
+  await updateDoc(ref, { inventory: [...currentInventory, entry] })
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -650,6 +677,86 @@ export async function updateRequestStatus(requestId, status) {
   })
 }
 
+/**
+ * Ability System: Use a card's ability (once per card instance).
+ * Marks one inventory item (charId+theme) as isUsed: true and notifies Admin.
+ * @param {string} studentDocId - Student Firestore document ID
+ * @param {string} studentName - Display name for admin notification
+ * @param {string} charId - Character document ID
+ * @param {string} theme - Character theme
+ * @returns {Promise<void>}
+ */
+export async function useCardAbility(studentDocId, studentName, charId, theme) {
+  const char = await getCharacterById(charId)
+  if (!char) throw new Error('ไม่พบตัวละคร')
+
+  const studentRef = doc(db, STUDENTS_COLLECTION, studentDocId)
+  const now = new Date().toISOString()
+  let studentIdField = ''
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(studentRef)
+    if (!snap.exists()) throw new Error('ไม่พบนักเรียน')
+    const data = snap.data()
+    studentIdField = data.studentId || ''
+    const inventory = [...(data.inventory || [])]
+    const idx = inventory.findIndex(
+      (i) => i.charId === charId && i.theme === theme && !i.isUsed
+    )
+    if (idx === -1) throw new Error('ไม่มีการ์ดใบนี้ที่ยังไม่ใช้แล้ว')
+    inventory[idx] = { ...inventory[idx], isUsed: true }
+    tx.update(studentRef, { inventory })
+  })
+
+  const notifRef = doc(collection(db, ADMIN_NOTIFICATIONS_COLLECTION))
+  await setDoc(notifRef, {
+    type: 'ability_use',
+    studentDocId,
+    studentName: studentName || '',
+    studentId: studentIdField,
+    charId,
+    characterName: char.name || '',
+    ability_name: char.ability_name || getDefaultAbilityName(char.rarity),
+    ability_description: char.ability_description || getDefaultAbilityDescription(char.rarity),
+    cardRarity: char.rarity ?? 3,
+    usedAt: now,
+    read: false,
+  })
+}
+
+function getDefaultAbilityName(rarity) {
+  if (rarity === 5) return 'ช่วยชีวิต'
+  if (rarity === 4) return 'เลื่อนส่งงาน'
+  return 'แลกของรางวัล'
+}
+
+function getDefaultAbilityDescription(rarity) {
+  if (rarity === 5) return 'ขอยกเว้นการสุ่มตอบ / ขอคำใบ้ครั้งเดียวได้'
+  if (rarity === 4) return 'เลื่อนกำหนดส่งงานได้ 1 วัน'
+  return 'แลกปากกา/ยางลบหรือของเล็กน้อยจากครูได้'
+}
+
+/**
+ * Get all ability-use notifications for Admin/Teacher.
+ * @returns {Promise<Array<{ id: string, type, studentName, characterName, ability_name, ability_description, cardRarity, usedAt, read }>>}
+ */
+export async function getAdminAbilityNotifications() {
+  const snapshot = await getDocs(collection(db, ADMIN_NOTIFICATIONS_COLLECTION))
+  const list = snapshot.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((x) => x.type === 'ability_use')
+    .sort((a, b) => (b.usedAt || '').localeCompare(a.usedAt || ''))
+  return list
+}
+
+/**
+ * Mark an admin notification as read.
+ */
+export async function markAdminNotificationRead(notificationId) {
+  const ref = doc(db, ADMIN_NOTIFICATIONS_COLLECTION, notificationId)
+  await updateDoc(ref, { read: true })
+}
+
 // ─────────────────────────────────────────────────────────────
 // Banner Helper Functions
 // ─────────────────────────────────────────────────────────────
@@ -664,12 +771,8 @@ export async function updateRequestStatus(requestId, status) {
 export async function getFeaturedCharacters(characterIds) {
   if (!characterIds || characterIds.length === 0) return []
 
-  const results = []
-  for (const charId of characterIds) {
-    const charDoc = await getCharacterById(charId)
-    if (charDoc) results.push(charDoc)
-  }
-  return results
+  const results = await Promise.all(characterIds.map((charId) => getCharacterById(charId)))
+  return results.filter(Boolean)
 }
 
 /**
@@ -756,22 +859,22 @@ export async function checkAndAwardAchievements(student, newInventory = [], tota
   const earnedAchievements = student.achievements?.earned || []
   const progressData = student.achievements?.progress || {}
   const inventory = student.inventory || []
-  
+
   const newlyEarned = []
-  
+
   for (const achievement of achievements) {
     // Skip if already earned
     if (earnedAchievements.includes(achievement.id)) continue
-    
+
     // Skip if achievement is not active
     if (!achievement.isActive) continue
-    
+
     // Check if requirement is met
-    if (await checkAchievementRequirement(student, achievement, newInventory, totalPulls, pointsEarned)) {
+    if (checkAchievementRequirement(student, achievement, newInventory, totalPulls, pointsEarned)) {
       newlyEarned.push(achievement)
     }
   }
-  
+
   return newlyEarned
 }
 
@@ -784,54 +887,54 @@ export async function checkAndAwardAchievements(student, newInventory = [], tota
  * @param {number} pointsEarned - Points earned
  * @returns {Promise<boolean>}
  */
-async function checkAchievementRequirement(student, achievement, newInventory, totalPulls, pointsEarned) {
+function checkAchievementRequirement(student, achievement, newInventory, totalPulls, pointsEarned) {
   const { requirementType, requirementValue } = achievement
   const inventory = student.inventory || []
   const loginStreak = student.loginStreak || { current: 0 }
-  
+
   switch (requirementType) {
     case 'collect_characters':
       // Count total characters in inventory
       return inventory.length >= requirementValue.count
-    
+
     case 'collect_rarity':
       // Count characters by rarity
       const rarityCount = inventory.filter(i => i.rarity === requirementValue.rarity).length
       return rarityCount >= requirementValue.count
-    
+
     case 'collect_theme':
       // Count characters by theme
       const themeCount = inventory.filter(i => i.theme === requirementValue.theme).length
       return themeCount >= requirementValue.count
-    
+
     case 'total_pulls':
       // Use provided totalPulls or calculate from inventory
       const pulls = totalPulls !== null ? totalPulls : inventory.length
       return pulls >= requirementValue.count
-    
+
     case 'login_days':
       // Check login streak
       return loginStreak.current >= requirementValue.count
-    
+
     case 'total_points':
       // Check total points earned (lifetime)
       const stats = student.stats || {}
       return (stats.totalPointsEarned || 0) >= requirementValue.count
-    
+
     case 'points_earned_session':
       // Points earned in this session
       return pointsEarned >= requirementValue.count
-    
+
     case 'first_5star':
       // Check if player has any 5★ characters
       const has5Star = inventory.some(i => i.rarity === 5)
       return has5Star
-    
+
     case 'first_4star':
       // Check if player has any 4★ characters
       const has4Star = inventory.some(i => i.rarity === 4)
       return has4Star
-    
+
     default:
       return false
   }
@@ -846,21 +949,21 @@ async function checkAchievementRequirement(student, achievement, newInventory, t
 export async function awardAchievement(studentDocId, achievementId) {
   const achievement = await getAchievementById(achievementId)
   if (!achievement) throw new Error('Achievement not found')
-  
+
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
-  
+
   await runTransaction(db, async (transaction) => {
     const snap = await transaction.get(ref)
     if (!snap.exists()) throw new Error('Student not found')
-    
+
     const data = snap.data()
     const earned = data.achievements?.earned || []
-    
+
     // Check if already earned
     if (earned.includes(achievementId)) {
       return // Already earned, skip
     }
-    
+
     const updates = {
       'achievements.earned': [...earned, achievementId],
       'achievements.details': {
@@ -871,22 +974,22 @@ export async function awardAchievement(studentDocId, achievementId) {
         }
       }
     }
-    
+
     // Grant rewards
     if (achievement.rewardType === 'points') {
       updates.points = (data.points || 0) + achievement.rewardValue
     } else if (achievement.rewardType === 'stardust') {
       updates.stardust = (data.stardust || 0) + achievement.rewardValue
     }
-    
+
     // Update stats
     if (achievement.rewardType === 'points') {
       updates['stats.totalPointsEarned'] = (data.stats?.totalPointsEarned || 0) + achievement.rewardValue
     }
-    
+
     transaction.update(ref, updates)
   })
-  
+
   return achievement
 }
 
@@ -899,11 +1002,11 @@ export async function awardAchievement(studentDocId, achievementId) {
 export async function getNextCollectionMilestone(inventory, category = null) {
   const achievements = await getAchievementsByCategory('collection')
   const earned = inventory.length
-  
+
   // Find the next unearned achievement
   for (const achievement of achievements) {
-    if (achievement.requirementType === 'collect_characters' || 
-        achievement.requirementType === 'collect_rarity') {
+    if (achievement.requirementType === 'collect_characters' ||
+      achievement.requirementType === 'collect_rarity') {
       if (achievement.requirementValue.count > earned) {
         return {
           current: earned,
@@ -913,7 +1016,7 @@ export async function getNextCollectionMilestone(inventory, category = null) {
       }
     }
   }
-  
+
   return {
     current: earned,
     target: earned,
@@ -1026,7 +1129,7 @@ export async function updateQuestProgress(studentDocId, questId, progress, isCom
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
   const snap = await getDoc(ref)
   if (!snap.exists()) throw new Error('Student not found')
-  
+
   const data = snap.data()
   const today = new Date().toISOString().split('T')[0]
   const existingProgress = data.questProgress?.[questId] || {
@@ -1035,10 +1138,10 @@ export async function updateQuestProgress(studentDocId, questId, progress, isCom
     claimedAt: null,
     period: today
   }
-  
+
   const newValue = existingProgress.currentValue + progress
   const completed = isComplete || newValue >= (existingProgress.targetValue || 100)
-  
+
   await updateDoc(ref, {
     [`questProgress.${questId}`]: {
       ...existingProgress,
@@ -1047,7 +1150,7 @@ export async function updateQuestProgress(studentDocId, questId, progress, isCom
       period: today
     }
   })
-  
+
   return {
     currentValue: newValue,
     isCompleted: completed
@@ -1063,26 +1166,26 @@ export async function updateQuestProgress(studentDocId, questId, progress, isCom
  */
 export async function claimQuestReward(studentDocId, questId, reward) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
-  
+
   return await runTransaction(db, async (transaction) => {
     const snap = await transaction.get(ref)
     if (!snap.exists()) throw new Error('Student not found')
-    
+
     const data = snap.data()
     const progress = data.questProgress?.[questId]
-    
+
     if (!progress?.isCompleted) {
       throw new Error('Quest not completed')
     }
-    
+
     if (progress.claimedAt) {
       throw new Error('Reward already claimed')
     }
-    
+
     const updates = {
       [`questProgress.${questId}.claimedAt`]: new Date().toISOString()
     }
-    
+
     // Grant rewards
     if (reward.type === 'points') {
       updates.points = (data.points || 0) + reward.value
@@ -1098,9 +1201,9 @@ export async function claimQuestReward(studentDocId, questId, reward) {
         }
       ]
     }
-    
+
     transaction.update(ref, updates)
-    
+
     return { success: true, reward }
   })
 }
@@ -1111,11 +1214,7 @@ export async function claimQuestReward(studentDocId, questId, reward) {
  */
 export async function resetDailyQuests(studentDocId) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
-  const today = new Date().toISOString().split('T')[0]
-  
-  await updateDoc(ref, {
-    questProgress: {}
-  })
+  await updateDoc(ref, { questProgress: {} })
 }
 
 /**
@@ -1123,12 +1222,7 @@ export async function resetDailyQuests(studentDocId) {
  * @param {string} studentDocId - Firestore document ID
  */
 export async function resetWeeklyQuests(studentDocId) {
-  const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
-  const today = new Date().toISOString().split('T')[0]
-  
-  await updateDoc(ref, {
-    questProgress: {}
-  })
+  return resetDailyQuests(studentDocId)
 }
 
 /**
@@ -1139,12 +1233,12 @@ export async function resetWeeklyQuests(studentDocId) {
 export async function generateDailyQuestsForStudent(studentDocId) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
   const snap = await getDoc(ref)
-  
+
   if (!snap.exists()) throw new Error('Student not found')
-  
+
   const today = new Date().toISOString().split('T')[0]
   const dailyQuests = await getActiveQuests('daily')
-  
+
   const updates = {}
   for (const quest of dailyQuests) {
     updates[`questProgress.${quest.id}`] = {
@@ -1154,9 +1248,9 @@ export async function generateDailyQuestsForStudent(studentDocId) {
       period: today
     }
   }
-  
+
   await updateDoc(ref, updates)
-  
+
   return dailyQuests.map(q => q.id)
 }
 
@@ -1172,11 +1266,11 @@ export async function generateDailyQuestsForStudent(studentDocId) {
 export async function updateLoginStreak(studentDocId) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
   const today = new Date().toISOString().split('T')[0]
-  
+
   return await runTransaction(db, async (transaction) => {
     const snap = await transaction.get(ref)
     if (!snap.exists()) throw new Error('Student not found')
-    
+
     const data = snap.data()
     const streak = data.loginStreak || {
       current: 0,
@@ -1184,16 +1278,16 @@ export async function updateLoginStreak(studentDocId) {
       lastLoginDate: null,
       rewardsClaimed: []
     }
-    
+
     // Already logged in today
     if (streak.lastLoginDate === today) {
       return { streak, reward: null, isNewLogin: false }
     }
-    
+
     const yesterday = getYesterdayDate()
     let newStreak = { ...streak, lastLoginDate: today }
     let reward = null
-    
+
     if (streak.lastLoginDate === yesterday) {
       // Consecutive login
       newStreak.current += 1
@@ -1205,13 +1299,13 @@ export async function updateLoginStreak(studentDocId) {
       newStreak.current = 1
       newStreak.rewardsClaimed = []
     }
-    
+
     // Check if new reward should be claimed
     const dayIndex = (newStreak.current - 1) % 7
     if (!streak.rewardsClaimed?.includes(dayIndex)) {
       reward = getDailyReward(dayIndex, newStreak.current)
       newStreak.rewardsClaimed = [...(streak.rewardsClaimed || []), dayIndex]
-      
+
       // Grant reward
       if (reward.type === 'points') {
         transaction.update(ref, {
@@ -1236,7 +1330,7 @@ export async function updateLoginStreak(studentDocId) {
     } else {
       transaction.update(ref, { loginStreak: newStreak })
     }
-    
+
     return { streak: newStreak, reward, isNewLogin: true }
   })
 }
@@ -1257,7 +1351,7 @@ function getDailyReward(dayIndex, streak) {
     { type: 'mystery', value: 100 },
     { type: 'item', value: 1, itemId: 'guaranteed_4star_ticket' }
   ]
-  
+
   const reward = rewards[dayIndex % 7]
   return {
     ...reward,
@@ -1274,7 +1368,7 @@ function getDailyReward(dayIndex, streak) {
 export async function getDailyLoginInfo(studentDocId) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
   const snap = await getDoc(ref)
-  
+
   if (!snap.exists()) {
     return {
       current: 0,
@@ -1284,7 +1378,7 @@ export async function getDailyLoginInfo(studentDocId) {
       upcomingRewards: []
     }
   }
-  
+
   const data = snap.data()
   const streak = data.loginStreak || {
     current: 0,
@@ -1293,11 +1387,11 @@ export async function getDailyLoginInfo(studentDocId) {
     rewardsClaimed: []
   }
   const today = new Date().toISOString().split('T')[0]
-  
+
   const dayIndex = (streak.current - 1) % 7
-  const canClaim = streak.lastLoginDate === today && 
-                   !streak.rewardsClaimed?.includes(dayIndex)
-  
+  const canClaim = streak.lastLoginDate === today &&
+    !streak.rewardsClaimed?.includes(dayIndex)
+
   // Get upcoming rewards
   const upcomingRewards = []
   for (let i = 0; i < 7; i++) {
@@ -1306,7 +1400,7 @@ export async function getDailyLoginInfo(studentDocId) {
       ...getDailyReward(i, streak.current + i)
     })
   }
-  
+
   return {
     ...streak,
     canClaim,
@@ -1323,11 +1417,11 @@ export async function getDailyLoginInfo(studentDocId) {
  */
 export async function claimDailyReward(studentDocId, day) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
-  
+
   return await runTransaction(db, async (transaction) => {
     const snap = await transaction.get(ref)
     if (!snap.exists()) throw new Error('Student not found')
-    
+
     const data = snap.data()
     const streak = data.loginStreak || {
       current: 0,
@@ -1335,15 +1429,15 @@ export async function claimDailyReward(studentDocId, day) {
       lastLoginDate: null,
       rewardsClaimed: []
     }
-    
+
     const dayIndex = day - 1
-    
+
     if (streak.rewardsClaimed?.includes(dayIndex)) {
       throw new Error('Reward already claimed')
     }
-    
+
     const reward = getDailyReward(dayIndex, streak.current)
-    
+
     // Grant reward
     if (reward.type === 'points') {
       transaction.update(ref, {
@@ -1365,7 +1459,7 @@ export async function claimDailyReward(studentDocId, day) {
         }]
       })
     }
-    
+
     return reward
   })
 }
@@ -1392,33 +1486,33 @@ export async function canClaimDailyReward(studentDocId) {
  */
 export async function updateStudentStats(studentDocId, data) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
-  
+
   await runTransaction(db, async (transaction) => {
     const snap = await transaction.get(ref)
     if (!snap.exists()) throw new Error('Student not found')
-    
+
     const student = snap.data()
     const stats = student.stats || {}
-    
+
     const updates = {}
-    
+
     if (data.totalPulls !== undefined) {
       updates['stats.totalPulls'] = data.totalPulls
     }
-    
+
     if (data.pointsEarned !== undefined) {
       updates['stats.totalPointsEarned'] = (stats.totalPointsEarned || 0) + data.pointsEarned
       updates.points = (student.points || 0) + data.pointsEarned
     }
-    
+
     if (data.pointsSpent !== undefined) {
       updates['stats.totalPointsSpent'] = (stats.totalPointsSpent || 0) + data.pointsSpent
     }
-    
+
     if (data.firstLoginDate !== undefined) {
       updates['stats.firstLoginDate'] = data.firstLoginDate
     }
-    
+
     if (Object.keys(updates).length > 0) {
       transaction.update(ref, updates)
     }
@@ -1430,7 +1524,7 @@ export async function updateStudentStats(studentDocId, data) {
  * @param {Array} inventory - Student inventory
  * @returns {Promise<object>} - Collection statistics
  */
-export async function getCollectionStats(inventory) {
+export function getCollectionStats(inventory) {
   const stats = {
     total: inventory.length,
     byRarity: { 3: 0, 4: 0, 5: 0 },
@@ -1438,32 +1532,32 @@ export async function getCollectionStats(inventory) {
     duplicates: 0,
     stardustValue: 0
   }
-  
+
   const charIds = new Set()
-  
+
   for (const item of inventory) {
     // Count by rarity
     if (stats.byRarity[item.rarity] !== undefined) {
       stats.byRarity[item.rarity]++
-      
+
       // Calculate stardust value
       if (item.rarity === 3) stats.stardustValue += 5
       else if (item.rarity === 4) stats.stardustValue += 25
       else if (item.rarity === 5) stats.stardustValue += 100
     }
-    
+
     // Count by theme
     if (stats.byTheme[item.theme] !== undefined) {
       stats.byTheme[item.theme]++
     }
-    
+
     // Check for duplicates
     if (charIds.has(item.charId)) {
       stats.duplicates++
     }
     charIds.add(item.charId)
   }
-  
+
   return stats
 }
 
@@ -1474,14 +1568,14 @@ export async function getCollectionStats(inventory) {
  */
 export async function migrateStudentForPhase2(studentDocId) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
-  
+
   return await runTransaction(db, async (transaction) => {
     const snap = await transaction.get(ref)
     if (!snap.exists()) throw new Error('Student not found')
-    
+
     const data = snap.data()
     const updates = {}
-    
+
     // Add achievements field if missing
     if (!data.achievements) {
       updates.achievements = {
@@ -1490,12 +1584,12 @@ export async function migrateStudentForPhase2(studentDocId) {
         details: {}
       }
     }
-    
+
     // Add questProgress field if missing
     if (!data.questProgress) {
       updates.questProgress = {}
     }
-    
+
     // Add loginStreak field if missing
     if (!data.loginStreak) {
       updates.loginStreak = {
@@ -1505,12 +1599,12 @@ export async function migrateStudentForPhase2(studentDocId) {
         rewardsClaimed: []
       }
     }
-    
+
     // Add stardust field if missing
     if (data.stardust === undefined) {
       updates.stardust = 0
     }
-    
+
     // Add stats field if missing
     if (!data.stats) {
       updates.stats = {
@@ -1520,12 +1614,12 @@ export async function migrateStudentForPhase2(studentDocId) {
         firstLoginDate: data.createdAt || new Date().toISOString()
       }
     }
-    
+
     if (Object.keys(updates).length > 0) {
       transaction.update(ref, updates)
       return { success: true, updatedFields: Object.keys(updates) }
     }
-    
+
     return { success: true, updatedFields: [] }
   })
 }
@@ -1558,21 +1652,21 @@ export async function getLeaderboard(type, scope, timeFilter, limit = 50, offset
   const period = timeFilter === 'all' ? 'alltime' : timeFilter
   const scopeValue = scope === 'classroom' ? 'current' : 'school'
   const cacheId = `${type}_${scope}_${period}`
-  
+
   // Try to get from cache first
   const cacheRef = doc(db, LEADERBOARD_CACHES_COLLECTION, cacheId)
   const cacheSnap = await getDoc(cacheRef)
-  
+
   if (cacheSnap.exists()) {
     const cacheData = cacheSnap.data()
     const rankings = cacheData.rankings || []
-    
+
     // Apply scope filter if needed
     let filtered = rankings
     if (scope === 'classroom' && scopeValue !== 'school') {
       // Will be filtered client-side or need a different cache approach
     }
-    
+
     return rankings.slice(offset, offset + limit).map((entry, index) => ({
       rank: offset + index + 1,
       studentId: entry.studentId,
@@ -1580,38 +1674,44 @@ export async function getLeaderboard(type, scope, timeFilter, limit = 50, offset
       // Fetch additional student data
     }))
   }
-  
+
   // Fallback: Query students directly (less efficient)
   return await queryLeaderboardDirect(type, scope, timeFilter, limit, offset)
 }
 
 /**
- * Direct leaderboard query without cache
+ * Direct leaderboard query without cache.
+ * Fetches students without where/orderBy to avoid composite index; filters and sorts in memory.
  */
 async function queryLeaderboardDirect(type, scope, timeFilter, limit, offset) {
   const q = query(
     collection(db, STUDENTS_COLLECTION),
-    where('leaderboardPreferences.publicProfile', '!=', false),
-    orderBy(getStatField(type), 'desc')
+    firestoreLimit(500)
   )
-  
+
   const snapshot = await getDocs(q)
-  const students = snapshot.docs.map(d => ({
+  let students = snapshot.docs.map(d => ({
     id: d.id,
     ...d.data()
   }))
-  
+
+  // Filter out students who opted out of public profile
+  students = students.filter(s => s.leaderboardPreferences?.publicProfile !== false)
+
+  // Sort by the selected stat (in memory)
+  students.sort((a, b) => getStatValue(b, type) - getStatValue(a, type))
+
   // Apply scope filter
   let filtered = students
   if (scope === 'classroom') {
     // Filter by classroom (would need current user's classroom)
   }
-  
+
   // Apply time filter
   if (timeFilter !== 'all') {
-    filtered = filterByTimeRange(students, timeFilter)
+    filtered = filterByTimeRange(filtered, timeFilter)
   }
-  
+
   return filtered.slice(offset, offset + limit).map((student, index) => ({
     rank: offset + index + 1,
     studentId: student.studentId,
@@ -1654,7 +1754,7 @@ function calculateRarityScore(student) {
 function filterByTimeRange(students, timeFilter) {
   const now = new Date()
   const today = now.toISOString().split('T')[0]
-  
+
   switch (timeFilter) {
     case 'today':
       return students.filter(s => s.stats?.dailyPointsEarned?.[today] > 0)
@@ -1696,15 +1796,15 @@ function isThisWeek(dateString) {
  */
 export async function getStudentRank(studentId, type, scope, timeFilter) {
   const leaderboard = await getLeaderboard(type, scope, timeFilter, 10000, 0)
-  
+
   const index = leaderboard.findIndex(entry => entry.studentId === studentId)
   if (index === -1) {
     return { rank: null, totalStudents: leaderboard.length, percentile: 0, value: 0 }
   }
-  
+
   const rank = index + 1
   const percentile = ((leaderboard.length - rank + 1) / leaderboard.length * 100).toFixed(1)
-  
+
   return {
     rank,
     totalStudents: leaderboard.length,
@@ -1722,7 +1822,7 @@ export async function getStudentRank(studentId, type, scope, timeFilter) {
  */
 export async function getTopThree(type, scope, timeFilter) {
   const leaderboard = await getLeaderboard(type, scope, timeFilter, 3, 0)
-  
+
   // Pad with nulls if less than 3 entries
   const podium = [null, null, null]
   leaderboard.forEach((entry, index) => {
@@ -1731,7 +1831,7 @@ export async function getTopThree(type, scope, timeFilter) {
       medal: index === 0 ? 'gold' : index === 1 ? 'silver' : 'bronze'
     }
   })
-  
+
   return podium
 }
 
@@ -1745,15 +1845,13 @@ export async function updateLeaderboardCache(type, scope, timeFilter) {
   const period = timeFilter === 'all' ? 'alltime' : timeFilter
   const scopeValue = scope === 'classroom' ? 'current' : 'school'
   const cacheId = `${type}_${scope}_${period}`
-  
-  // Query all students
-  const q = query(
-    collection(db, STUDENTS_COLLECTION),
-    where('leaderboardPreferences.publicProfile', '!=', false)
-  )
+
+  // Query students (no inequality filter to avoid index); filter publicProfile in memory
+  const q = query(collection(db, STUDENTS_COLLECTION), firestoreLimit(1000))
   const snapshot = await getDocs(q)
-  
-  const rankings = snapshot.docs
+  const withPublic = snapshot.docs.filter(d => d.data().leaderboardPreferences?.publicProfile !== false)
+
+  const rankings = withPublic
     .map(d => {
       const student = d.data()
       return {
@@ -1763,12 +1861,12 @@ export async function updateLeaderboardCache(type, scope, timeFilter) {
       }
     })
     .sort((a, b) => b.value - a.value)
-    .slice(0, 1000) // Keep top 1000
+    .slice(0, 1000)
     .map((entry, index) => ({ ...entry, rank: index + 1 }))
-  
+
   const expiresAt = new Date()
   expiresAt.setHours(expiresAt.getHours() + 1) // Expire in 1 hour
-  
+
   await setDoc(doc(db, LEADERBOARD_CACHES_COLLECTION, cacheId), {
     type,
     scope,
@@ -1779,7 +1877,7 @@ export async function updateLeaderboardCache(type, scope, timeFilter) {
     generatedAt: new Date().toISOString(),
     expiresAt: expiresAt.toISOString()
   })
-  
+
   return { success: true, count: rankings.length }
 }
 
@@ -1796,22 +1894,27 @@ export async function updateLeaderboardCache(type, scope, timeFilter) {
 export async function getAlbumData(studentId, view = 'theme') {
   const student = await getStudentByDocId(studentId)
   if (!student) throw new Error('Student not found')
-  
+
   const allCharacters = await getAllCharacters()
   const inventory = student.inventory || []
   const collectedIds = new Set(inventory.map(i => i.charId))
   const wishlist = new Set(student.profile?.wishlist || [])
   const showcase = new Set(student.profile?.showcase || [])
-  
-  const characters = allCharacters.map(char => ({
-    ...char,
-    isCollected: collectedIds.has(char.id),
-    duplicates: inventory.filter(i => i.charId === char.id).length,
-    obtainedAt: inventory.find(i => i.charId === char.id)?.obtainedAt,
-    inWishlist: wishlist.has(char.id),
-    inShowcase: showcase.has(char.id)
-  }))
-  
+
+  const characters = allCharacters.map(char => {
+    const charItems = inventory.filter(i => i.charId === char.id)
+    const unusedCount = charItems.filter(i => !i.isUsed).length
+    return {
+      ...char,
+      isCollected: collectedIds.has(char.id),
+      duplicates: charItems.length,
+      unusedCount,
+      obtainedAt: charItems[0]?.obtainedAt,
+      inWishlist: wishlist.has(char.id),
+      inShowcase: showcase.has(char.id)
+    }
+  })
+
   // Sort based on view
   switch (view) {
     case 'theme':
@@ -1834,10 +1937,10 @@ export async function getAlbumData(studentId, view = 'theme') {
       // Keep default order
       break
   }
-  
+
   const collected = characters.filter(c => c.isCollected)
   const missing = characters.filter(c => !c.isCollected)
-  
+
   return {
     characters,
     progress: {
@@ -1884,23 +1987,23 @@ export async function getSetBonuses() {
  * @returns {Promise<{collected, missing, progress, canClaim}>}
  */
 export async function getSetProgress(studentDocId, setId) {
-  const student = await getStudentByDocId(studentDocId)
+  const progressRef = doc(db, STUDENT_SET_PROGRESS_COLLECTION, `${studentDocId}_${setId}`)
+  const [student, set, progressSnap] = await Promise.all([
+    getStudentByDocId(studentDocId),
+    getSetById(setId),
+    getDoc(progressRef)
+  ])
   if (!student) throw new Error('Student not found')
-  
-  const set = await getSetById(setId)
   if (!set) throw new Error('Set not found')
-  
+
   const collectedIds = new Set(student.inventory?.map(i => i.charId) || [])
   const collected = set.characters.filter(id => collectedIds.has(id))
   const missing = set.characters.filter(id => !collectedIds.has(id))
-  
+
   const progress = collected.length / set.characters.length
-  
-  // Check if already claimed
-  const progressRef = doc(db, STUDENT_SET_PROGRESS_COLLECTION, `${studentDocId}_${setId}`)
-  const progressSnap = await getDoc(progressRef)
+
   const progressData = progressSnap.exists() ? progressSnap.data() : null
-  
+
   return {
     collected,
     missing,
@@ -1928,41 +2031,41 @@ async function getSetById(setId) {
  * @returns {Promise<object>}
  */
 export async function claimSetBonus(studentDocId, setId) {
+  const set = await getSetById(setId)
+  if (!set) throw new Error('Set not found')
+
   return await runTransaction(db, async (transaction) => {
     const studentRef = doc(db, STUDENTS_COLLECTION, studentDocId)
     const progressRef = doc(db, STUDENT_SET_PROGRESS_COLLECTION, `${studentDocId}_${setId}`)
-    
+
     const studentSnap = await transaction.get(studentRef)
     if (!studentSnap.exists()) throw new Error('Student not found')
-    
-    const set = await getSetById(setId)
-    if (!set) throw new Error('Set not found')
-    
+
     const student = studentSnap.data()
     const collectedIds = new Set(student.inventory?.map(i => i.charId) || [])
     const collected = set.characters.filter(id => collectedIds.has(id))
-    
+
     if (collected.length !== set.characters.length) {
       throw new Error('Set not completed')
     }
-    
+
     const progressSnap = await transaction.get(progressRef)
     if (progressSnap.exists() && progressSnap.data().claimedBonus) {
       throw new Error('Bonus already claimed')
     }
-    
+
     // Grant reward
     const updates = {
       [`studentSetProgress.${setId}.claimedBonus`]: true,
       [`studentSetProgress.${setId}.completedAt`]: new Date().toISOString()
     }
-    
+
     if (set.bonus.type === 'points') {
       updates.points = (student.points || 0) + set.bonus.value
     } else if (set.bonus.type === 'stardust') {
       updates.stardust = (student.stardust || 0) + set.bonus.value
     }
-    
+
     transaction.update(studentRef, updates)
     transaction.set(progressRef, {
       studentId: studentDocId,
@@ -1974,7 +2077,7 @@ export async function claimSetBonus(studentDocId, setId) {
       completedAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     })
-    
+
     return { success: true, bonus: set.bonus }
   })
 }
@@ -1989,21 +2092,21 @@ export async function toggleWishlist(studentDocId, characterId) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
   const snap = await getDoc(ref)
   if (!snap.exists()) throw new Error('Student not found')
-  
+
   const student = snap.data()
   const wishlist = new Set(student.profile?.wishlist || [])
   const inWishlist = wishlist.has(characterId)
-  
+
   if (inWishlist) {
     wishlist.delete(characterId)
   } else {
     wishlist.add(characterId)
   }
-  
+
   await updateDoc(ref, {
     'profile.wishlist': Array.from(wishlist)
   })
-  
+
   return { inWishlist: !inWishlist }
 }
 
@@ -2019,15 +2122,15 @@ export async function toggleWishlist(studentDocId, characterId) {
 export async function getStudentProfile(studentDocId) {
   const student = await getStudentByDocId(studentDocId)
   if (!student) throw new Error('Student not found')
-  
+
   const stats = calculateStudentStats(student)
-  
+
   // Get rank positions
   const [pointsRank, collectionRank] = await Promise.all([
     getStudentRank(studentDocId, 'points', 'school', 'all'),
     getStudentRank(studentDocId, 'collection', 'school', 'all')
   ])
-  
+
   return {
     ...student,
     stats,
@@ -2049,7 +2152,7 @@ export async function getStudentProfile(studentDocId) {
  */
 export function calculateStudentStats(student) {
   const inventory = student.inventory || []
-  
+
   const stats = {
     totalPulls: student.stats?.totalPulls || inventory.length,
     totalPointsEarned: student.stats?.totalPointsEarned || 0,
@@ -2057,18 +2160,18 @@ export function calculateStudentStats(student) {
     stardust: student.stardust || 0,
     loginStreak: student.loginStreak?.current || 0,
     longestStreak: student.loginStreak?.longest || 0,
-    
+
     // Collection stats
     totalCharacters: new Set(inventory.map(i => i.charId)).size,
     totalDuplicates: inventory.length - new Set(inventory.map(i => i.charId)).size,
-    
+
     // Rarity counts
     rarityCounts: {
       3: inventory.filter(i => i.rarity === 3).length,
       4: inventory.filter(i => i.rarity === 4).length,
       5: inventory.filter(i => i.rarity === 5).length
     },
-    
+
     // Theme counts
     themeCounts: {
       football: inventory.filter(i => i.theme === 'football').length,
@@ -2076,10 +2179,10 @@ export function calculateStudentStats(student) {
       famous: inventory.filter(i => i.theme === 'famous').length
     }
   }
-  
+
   // Calculate rarity score
   stats.rarityScore = stats.rarityCounts[5] * 100 + stats.rarityCounts[4]
-  
+
   return stats
 }
 
@@ -2094,9 +2197,9 @@ export async function getRecentActivity(studentDocId, limit = 20) {
     collection(db, RECENT_ACTIVITY_COLLECTION),
     where('studentId', '==', studentDocId),
     orderBy('timestamp', 'desc'),
-    limit
+    firestoreLimit(limit)
   )
-  
+
   const snapshot = await getDocs(q)
   return snapshot.docs.map(d => ({
     id: d.id,
@@ -2114,7 +2217,7 @@ export async function getRecentActivity(studentDocId, limit = 20) {
 export async function addRecentActivity(studentDocId, type, data) {
   const expiresAt = new Date()
   expiresAt.setDate(expiresAt.getDate() + 30) // Auto-delete after 30 days
-  
+
   await addDoc(collection(db, RECENT_ACTIVITY_COLLECTION), {
     studentId: studentDocId,
     type,
@@ -2132,7 +2235,7 @@ export async function addRecentActivity(studentDocId, type, data) {
  */
 export async function updateShowcase(studentDocId, characterIds) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
-  
+
   await updateDoc(ref, {
     'profile.showcase': characterIds.slice(0, 5)
   })
@@ -2146,10 +2249,10 @@ export async function updateShowcase(studentDocId, characterIds) {
  */
 export async function updateProfile(studentDocId, data) {
   const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
-  
+
   const allowedFields = ['name', 'bio', 'profile']
   const updates = {}
-  
+
   for (const field of allowedFields) {
     if (data[field] !== undefined) {
       if (field === 'profile') {
@@ -2159,7 +2262,7 @@ export async function updateProfile(studentDocId, data) {
       }
     }
   }
-  
+
   if (Object.keys(updates).length > 0) {
     await updateDoc(ref, updates)
   }
@@ -2176,19 +2279,19 @@ export async function getPublicProfile(studentId) {
     where('studentId', '==', studentId)
   )
   const snapshot = await getDocs(q)
-  
+
   if (snapshot.empty) return null
-  
+
   const doc = snapshot.docs[0]
   const data = doc.data()
-  
+
   // Check if profile is public
   if (data.leaderboardPreferences?.publicProfile === false) {
     return null
   }
-  
+
   const stats = calculateStudentStats(data)
-  
+
   return {
     studentId: data.studentId,
     name: data.name,
@@ -2208,11 +2311,12 @@ export async function getPublicProfile(studentId) {
 export async function getPointTemplates() {
   const q = query(
     collection(db, POINT_TEMPLATES_COLLECTION),
-    where('isActive', '==', true),
     orderBy('sortOrder', 'asc')
   )
   const snapshot = await getDocs(q)
-  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+  return snapshot.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((t) => t.isActive !== false)
 }
 
 export async function createPointTemplate(template) {
@@ -2248,22 +2352,22 @@ export async function deletePointTemplate(templateId) {
 export async function awardPointsBulk(studentIds, points, reason, teacherId) {
   const results = { success: 0, failed: 0, errors: [] }
   const BATCH_SIZE = 10
-  
+
   for (let i = 0; i < studentIds.length; i += BATCH_SIZE) {
     const batch = studentIds.slice(i, i + BATCH_SIZE)
-    
+
     for (const studentDocId of batch) {
       try {
         await runTransaction(db, async (transaction) => {
           const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
           const snap = await transaction.get(ref)
           if (!snap.exists()) throw new Error(`Student ${studentDocId} not found`)
-          
+
           const data = snap.data()
           const newPoints = Math.max(0, (data.points || 0) + points)
-          
+
           transaction.update(ref, { points: newPoints })
-          
+
           // Create point transaction record
           const txRef = doc(collection(db, POINT_TRANSACTIONS_COLLECTION))
           transaction.set(txRef, {
@@ -2287,7 +2391,7 @@ export async function awardPointsBulk(studentIds, points, reason, teacherId) {
       }
     }
   }
-  
+
   return results
 }
 
@@ -2308,21 +2412,22 @@ export async function awardPointsToClass(classroom, points, reason, teacherId) {
 export async function getBehaviorCategories() {
   const q = query(
     collection(db, BEHAVIOR_CATEGORIES_COLLECTION),
-    where('isActive', '==', true),
     orderBy('name', 'asc')
   )
   const snapshot = await getDocs(q)
-  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+  return snapshot.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((c) => c.isActive !== false)
 }
 
 export async function logBehavior(studentId, categoryId, points, notes, teacherId) {
   const now = new Date().toISOString()
-  
+
   // Get category info
   const catRef = doc(db, BEHAVIOR_CATEGORIES_COLLECTION, categoryId)
   const catSnap = await getDoc(catRef)
   const category = catSnap.exists() ? catSnap.data() : { name: 'Unknown', type: points >= 0 ? 'positive' : 'negative' }
-  
+
   // Create behavior log
   const logData = {
     studentId,
@@ -2336,9 +2441,9 @@ export async function logBehavior(studentId, categoryId, points, notes, teacherI
     academicPeriod: now.slice(0, 7),
     metadata: { source: 'behavior_category' }
   }
-  
+
   const logRef = await addDoc(collection(db, BEHAVIOR_LOGS_COLLECTION), logData)
-  
+
   // Update student points
   const studentQuery = query(
     collection(db, STUDENTS_COLLECTION),
@@ -2349,13 +2454,13 @@ export async function logBehavior(studentId, categoryId, points, notes, teacherI
     const studentDoc = studentSnap.docs[0]
     const studentData = studentDoc.data()
     const newPoints = Math.max(0, (studentData.points || 0) + points)
-    
+
     const behaviorUpdate = {
       points: newPoints,
       'behavior.totalPositiveBehaviors': (studentData.behavior?.totalPositiveBehaviors || 0) + (category.type === 'positive' ? 1 : 0),
       'behavior.totalNegativeBehaviors': (studentData.behavior?.totalNegativeBehaviors || 0) + (category.type === 'negative' ? 1 : 0),
     }
-    
+
     if (category.type === 'positive') {
       behaviorUpdate['behavior.currentStreak'] = (studentData.behavior?.currentStreak || 0) + 1
       behaviorUpdate['behavior.negativeStreak'] = 0
@@ -2364,10 +2469,10 @@ export async function logBehavior(studentId, categoryId, points, notes, teacherI
       behaviorUpdate['behavior.currentStreak'] = 0
       behaviorUpdate['behavior.lastNegativeBehaviorAt'] = now
     }
-    
+
     await updateDoc(doc(db, STUDENTS_COLLECTION, studentDoc.id), behaviorUpdate)
   }
-  
+
   return { id: logRef.id, ...logData }
 }
 
@@ -2375,20 +2480,21 @@ export async function getStudentBehaviorLog(studentId, logLimit = 20) {
   const q = query(
     collection(db, BEHAVIOR_LOGS_COLLECTION),
     where('studentId', '==', studentId),
-    orderBy('timestamp', 'desc'),
-    firestoreLimit(logLimit)
+    firestoreLimit(200)
   )
   const snapshot = await getDocs(q)
-  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+  const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+  list.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+  return list.slice(0, logLimit)
 }
 
 export async function getStudentBehaviorStats(studentId) {
   const logs = await getStudentBehaviorLog(studentId, 100)
-  
+
   const positive = { count: 0, total: 0 }
   const negative = { count: 0, total: 0 }
   let streak = 0
-  
+
   for (const log of logs) {
     if (log.type === 'positive') {
       positive.count++
@@ -2398,13 +2504,13 @@ export async function getStudentBehaviorStats(studentId) {
       negative.total += Math.abs(log.points || 0)
     }
   }
-  
+
   // Calculate streak from most recent logs
   for (const log of logs) {
     if (log.type === 'positive') streak++
     else break
   }
-  
+
   return { positive, negative, streak }
 }
 
@@ -2420,14 +2526,14 @@ export async function getClassAnalytics(classroom, timeRange = 'all') {
   )
   const studentsSnap = await getDocs(studentsQuery)
   const students = studentsSnap.docs.map(d => ({ id: d.id, ...d.data() }))
-  
+
   if (students.length === 0) {
     return { totalPointsAwarded: 0, avgPerStudent: 0, topPerformers: [], trends: [], studentCount: 0 }
   }
-  
+
   const totalPoints = students.reduce((sum, s) => sum + (s.points || 0), 0)
   const avgPerStudent = Math.round(totalPoints / students.length)
-  
+
   // Top performers
   const sorted = [...students].sort((a, b) => (b.points || 0) - (a.points || 0))
   const topPerformers = sorted.slice(0, 3).map(s => ({
@@ -2435,7 +2541,7 @@ export async function getClassAnalytics(classroom, timeRange = 'all') {
     studentId: s.studentId,
     points: s.points || 0
   }))
-  
+
   // Get point transactions for trends
   let trends = []
   try {
@@ -2447,7 +2553,7 @@ export async function getClassAnalytics(classroom, timeRange = 'all') {
     )
     const txSnap = await getDocs(txQuery)
     const transactions = txSnap.docs.map(d => d.data())
-    
+
     // Group by date
     const byDate = {}
     for (const tx of transactions) {
@@ -2460,7 +2566,7 @@ export async function getClassAnalytics(classroom, timeRange = 'all') {
     // Trends may fail if index not created yet
     console.warn('Trends query failed:', e.message)
   }
-  
+
   return { totalPointsAwarded: totalPoints, avgPerStudent, topPerformers, trends, studentCount: students.length }
 }
 
@@ -2472,12 +2578,12 @@ export async function getStudentAnalytics(studentId, timeRange = 'all') {
   )
   const studentSnap = await getDocs(studentQuery)
   if (studentSnap.empty) return null
-  
+
   const student = { id: studentSnap.docs[0].id, ...studentSnap.docs[0].data() }
-  
+
   // Get behavior stats
   const behaviorSummary = await getStudentBehaviorStats(studentId)
-  
+
   // Get recent point transactions
   let pointsHistory = []
   try {
@@ -2492,7 +2598,7 @@ export async function getStudentAnalytics(studentId, timeRange = 'all') {
   } catch (e) {
     console.warn('Points history query failed:', e.message)
   }
-  
+
   return {
     student,
     pointsHistory,
@@ -2503,14 +2609,14 @@ export async function getStudentAnalytics(studentId, timeRange = 'all') {
 
 export async function exportClassReport(classroom, format = 'json') {
   const analytics = await getClassAnalytics(classroom)
-  
+
   const studentsQuery = query(
     collection(db, STUDENTS_COLLECTION),
     where('classroom', '==', classroom)
   )
   const studentsSnap = await getDocs(studentsQuery)
   const students = studentsSnap.docs.map(d => ({ id: d.id, ...d.data() }))
-  
+
   const reportData = {
     classroom,
     generatedAt: new Date().toISOString(),
@@ -2523,7 +2629,7 @@ export async function exportClassReport(classroom, format = 'json') {
       inventory: (s.inventory || []).length
     }))
   }
-  
+
   if (format === 'csv') {
     const headers = 'Student ID,Name,Points,Positive Behaviors,Negative Behaviors,Cards Collected'
     const rows = reportData.students.map(s =>
@@ -2531,7 +2637,7 @@ export async function exportClassReport(classroom, format = 'json') {
     )
     return headers + '\n' + rows.join('\n')
   }
-  
+
   return JSON.stringify(reportData, null, 2)
 }
 
@@ -2564,10 +2670,59 @@ export async function bulkGenerateQRCodes(classroom) {
 // PHASE 4: CLASSROOM HELPER SERVICES
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * Reset all students' essential resources (points + stardust) to the given amounts.
+ * Processes in batches of 499 to stay within Firestore limits.
+ * @param {number} points - Points to set (default 100)
+ * @param {number} stardust - Stardust to set (default 100)
+ * @returns {Promise<number>} Number of students updated
+ */
+export async function resetAllStudentsResources(points = 100, stardust = 100) {
+  const allStudents = await getAllStudents()
+  const chunkSize = 499
+  for (let i = 0; i < allStudents.length; i += chunkSize) {
+    const chunk = allStudents.slice(i, i + chunkSize)
+    const batch = writeBatch(db)
+    for (const student of chunk) {
+      const ref = doc(db, STUDENTS_COLLECTION, student.id)
+      batch.update(ref, { points, stardust })
+    }
+    await batch.commit()
+  }
+  return allStudents.length
+}
+
+/**
+ * Get unread trade-request notifications for a specific student.
+ * @param {string} studentId - Firestore doc ID of the target student
+ * @returns {Promise<Array>}
+ */
+export async function getStudentTradeNotifications(studentId) {
+  const snap = await getDocs(collection(db, ADMIN_NOTIFICATIONS_COLLECTION))
+  return snap.docs
+    .map(d => ({ id: d.id, ...d.data() }))
+    .filter(n => n.type === 'trade_request' && n.targetStudentId === studentId && !n.read)
+}
+
+/**
+ * Mark all trade-request notifications for a student as read.
+ * @param {string} studentId - Firestore doc ID of the target student
+ */
+export async function markStudentTradeNotificationsRead(studentId) {
+  const snap = await getDocs(collection(db, ADMIN_NOTIFICATIONS_COLLECTION))
+  const unread = snap.docs.filter(d => {
+    const data = d.data()
+    return data.type === 'trade_request' && data.targetStudentId === studentId && !data.read
+  })
+  const batch = writeBatch(db)
+  unread.forEach(d => batch.update(d.ref, { read: true }))
+  if (unread.length > 0) await batch.commit()
+}
+
 export async function getClassrooms() {
   const snapshot = await getDocs(collection(db, STUDENTS_COLLECTION))
   const classrooms = new Map()
-  
+
   snapshot.docs.forEach(d => {
     const data = d.data()
     const cls = data.classroom || 'Unassigned'
@@ -2576,7 +2731,7 @@ export async function getClassrooms() {
     }
     classrooms.get(cls).studentCount++
   })
-  
+
   return Array.from(classrooms.values()).sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -2609,36 +2764,36 @@ export async function createTradeRequest(fromStudentId, toStudentId, offeredChar
   const fromRef = doc(db, STUDENTS_COLLECTION, fromStudentId)
   const toRef = doc(db, STUDENTS_COLLECTION, toStudentId)
   const [fromSnap, toSnap] = await Promise.all([getDoc(fromRef), getDoc(toRef)])
-  
+
   if (!fromSnap.exists() || !toSnap.exists()) {
     throw new Error('Student not found')
   }
-  
+
   const fromStudent = fromSnap.data()
   const toStudent = toSnap.data()
-  
+
   // Validate ownership
   const fromOwns = fromStudent.inventory?.some(item => item.charId === offeredCharId)
   const toOwns = toStudent.inventory?.some(item => item.charId === requestedCharId)
-  
+
   if (!fromOwns || !toOwns) {
     throw new Error('One or both students do not own the specified characters')
   }
-  
+
   // Get character details to validate rarity
   const [offeredChar, requestedChar] = await Promise.all([
     getCharacterById(offeredCharId),
     getCharacterById(requestedCharId)
   ])
-  
+
   if (!offeredChar || !requestedChar) {
     throw new Error('Character not found')
   }
-  
+
   if (offeredChar.rarity !== requestedChar.rarity) {
     throw new Error('Characters must be of the same rarity tier')
   }
-  
+
   // Create trade request
   const tradeData = {
     fromStudentId,
@@ -2649,8 +2804,21 @@ export async function createTradeRequest(fromStudentId, toStudentId, offeredChar
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   }
-  
+
   const docRef = await addDoc(collection(db, TRADES_COLLECTION), tradeData)
+
+  await addDoc(collection(db, ADMIN_NOTIFICATIONS_COLLECTION), {
+    type: 'trade_request',
+    targetStudentId: toStudentId,
+    fromStudentId,
+    fromStudentName: fromStudent.name || fromStudentId,
+    tradeId: docRef.id,
+    offeredCharId,
+    requestedCharId,
+    read: false,
+    createdAt: new Date().toISOString()
+  })
+
   return docRef.id
 }
 
@@ -2666,22 +2834,22 @@ export async function getTradeRequests(studentId) {
     where('status', '==', 'pending'),
     orderBy('createdAt', 'desc')
   )
-  
+
   const receivedQuery = query(
     collection(db, TRADES_COLLECTION),
     where('toStudentId', '==', studentId),
     where('status', '==', 'pending'),
     orderBy('createdAt', 'desc')
   )
-  
+
   const [sentSnap, receivedSnap] = await Promise.all([
     getDocs(sentQuery),
     getDocs(receivedQuery)
   ])
-  
+
   const sent = sentSnap.docs.map(d => ({ id: d.id, ...d.data(), type: 'sent' }))
   const received = receivedSnap.docs.map(d => ({ id: d.id, ...d.data(), type: 'received' }))
-  
+
   return [...received, ...sent]
 }
 
@@ -2694,17 +2862,17 @@ export async function acceptTrade(tradeId) {
   return await runTransaction(db, async (transaction) => {
     const tradeRef = doc(db, TRADES_COLLECTION, tradeId)
     const tradeSnap = await transaction.get(tradeRef)
-    
+
     if (!tradeSnap.exists()) {
       throw new Error('Trade not found')
     }
-    
+
     const trade = tradeSnap.data()
-    
+
     if (trade.status !== 'pending') {
       throw new Error('Trade is no longer pending')
     }
-    
+
     // Get both students
     const fromRef = doc(db, STUDENTS_COLLECTION, trade.fromStudentId)
     const toRef = doc(db, STUDENTS_COLLECTION, trade.toStudentId)
@@ -2712,46 +2880,46 @@ export async function acceptTrade(tradeId) {
       transaction.get(fromRef),
       transaction.get(toRef)
     ])
-    
+
     if (!fromSnap.exists() || !toSnap.exists()) {
       throw new Error('Student not found')
     }
-    
+
     const fromStudent = fromSnap.data()
     const toStudent = toSnap.data()
-    
+
     // Find and remove characters from inventories
     const fromInventory = fromStudent.inventory || []
     const toInventory = toStudent.inventory || []
-    
+
     const fromCharIndex = fromInventory.findIndex(item => item.charId === trade.offeredCharId)
     const toCharIndex = toInventory.findIndex(item => item.charId === trade.requestedCharId)
-    
+
     if (fromCharIndex === -1 || toCharIndex === -1) {
       throw new Error('One or both characters no longer in inventory')
     }
-    
+
     // Swap characters
     const offeredChar = fromInventory[fromCharIndex]
     const requestedChar = toInventory[toCharIndex]
-    
+
     fromInventory.splice(fromCharIndex, 1)
     toInventory.splice(toCharIndex, 1)
-    
-    fromInventory.push({ ...requestedChar, obtainedAt: new Date().toISOString() })
-    toInventory.push({ ...offeredChar, obtainedAt: new Date().toISOString() })
-    
+
+    fromInventory.push({ ...requestedChar, obtainedAt: new Date().toISOString(), isUsed: false })
+    toInventory.push({ ...offeredChar, obtainedAt: new Date().toISOString(), isUsed: false })
+
     // Update both students
     transaction.update(fromRef, { inventory: fromInventory })
     transaction.update(toRef, { inventory: toInventory })
-    
+
     // Update trade status
     transaction.update(tradeRef, {
       status: 'accepted',
       completedAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     })
-    
+
     return { success: true, message: 'Trade completed successfully' }
   })
 }
@@ -2794,7 +2962,7 @@ export async function getTradeHistory(studentId, limit = 20) {
     orderBy('updatedAt', 'desc'),
     firestoreLimit(limit)
   )
-  
+
   const receivedQuery = query(
     collection(db, TRADES_COLLECTION),
     where('toStudentId', '==', studentId),
@@ -2802,15 +2970,15 @@ export async function getTradeHistory(studentId, limit = 20) {
     orderBy('updatedAt', 'desc'),
     firestoreLimit(limit)
   )
-  
+
   const [sentSnap, receivedSnap] = await Promise.all([
     getDocs(sentQuery),
     getDocs(receivedQuery)
   ])
-  
+
   const sent = sentSnap.docs.map(d => ({ id: d.id, ...d.data(), type: 'sent' }))
   const received = receivedSnap.docs.map(d => ({ id: d.id, ...d.data(), type: 'received' }))
-  
+
   return [...sent, ...received].sort((a, b) =>
     new Date(b.updatedAt) - new Date(a.updatedAt)
   ).slice(0, limit)
@@ -2867,39 +3035,39 @@ export async function purchaseShopItem(studentId, itemId) {
   return await runTransaction(db, async (transaction) => {
     const studentRef = doc(db, STUDENTS_COLLECTION, studentId)
     const itemRef = doc(db, SHOP_ITEMS_COLLECTION, itemId)
-    
+
     const [studentSnap, itemSnap] = await Promise.all([
       transaction.get(studentRef),
       transaction.get(itemRef)
     ])
-    
+
     if (!studentSnap.exists()) {
       throw new Error('Student not found')
     }
-    
+
     if (!itemSnap.exists()) {
       throw new Error('Item not found')
     }
-    
+
     const student = studentSnap.data()
     const item = itemSnap.data()
-    
+
     const currentStardust = student.stardust || 0
-    
+
     if (currentStardust < item.cost) {
       throw new Error('Not enough stardust')
     }
-    
+
     // Check stock
     if (item.stock !== -1 && item.stock <= 0) {
       throw new Error('Item out of stock')
     }
-    
+
     const newStardust = currentStardust - item.cost
-    
+
     // Update student
     const updateData = { stardust: newStardust }
-    
+
     // Handle different item types
     if (item.type === 'character_selector') {
       // Add to student's pending selectors
@@ -2938,14 +3106,14 @@ export async function purchaseShopItem(studentId, itemId) {
       }
       updateData.profileFrames = frames
     }
-    
+
     transaction.update(studentRef, updateData)
-    
+
     // Update stock if limited
     if (item.stock !== -1) {
       transaction.update(itemRef, { stock: item.stock - 1 })
     }
-    
+
     return { success: true, item, newStardustBalance: newStardust }
   })
 }
@@ -2976,40 +3144,40 @@ export async function convertDuplicateToStardust(studentId, inventoryIndex) {
   return await runTransaction(db, async (transaction) => {
     const studentRef = doc(db, STUDENTS_COLLECTION, studentId)
     const studentSnap = await transaction.get(studentRef)
-    
+
     if (!studentSnap.exists()) {
       throw new Error('Student not found')
     }
-    
+
     const student = studentSnap.data()
     const inventory = student.inventory || []
-    
+
     if (inventoryIndex < 0 || inventoryIndex >= inventory.length) {
       throw new Error('Invalid inventory index')
     }
-    
+
     const item = inventory[inventoryIndex]
     const char = await getCharacterById(item.charId)
-    
+
     if (!char) {
       throw new Error('Character not found')
     }
-    
+
     // Calculate stardust based on rarity
     const stardustValues = { 3: 15, 4: 50, 5: 200 }
     const stardustEarned = stardustValues[char.rarity] || 10
-    
+
     // Remove from inventory
     inventory.splice(inventoryIndex, 1)
-    
+
     const currentStardust = student.stardust || 0
     const newBalance = currentStardust + stardustEarned
-    
+
     transaction.update(studentRef, {
       inventory,
       stardust: newBalance
     })
-    
+
     return { success: true, stardustEarned, newBalance }
   })
 }
@@ -3023,39 +3191,39 @@ export async function convertAllDuplicates(studentId) {
   return await runTransaction(db, async (transaction) => {
     const studentRef = doc(db, STUDENTS_COLLECTION, studentId)
     const studentSnap = await transaction.get(studentRef)
-    
+
     if (!studentSnap.exists()) {
       throw new Error('Student not found')
     }
-    
+
     const student = studentSnap.data()
     const inventory = student.inventory || []
-    
+
     // Find duplicates
     const charCounts = {}
     inventory.forEach(item => {
       charCounts[item.charId] = (charCounts[item.charId] || 0) + 1
     })
-    
+
     const duplicateCharIds = Object.keys(charCounts).filter(charId => charCounts[charId] > 1)
-    
+
     if (duplicateCharIds.length === 0) {
       return { converted: 0, stardustEarned: 0, newBalance: student.stardust || 0 }
     }
-    
+
     // Get character details for all duplicates
     const chars = await Promise.all(
       duplicateCharIds.map(charId => getCharacterById(charId))
     )
-    
+
     const stardustValues = { 3: 15, 4: 50, 5: 200 }
     let totalStardust = 0
     let converted = 0
-    
+
     // Keep one of each, convert the rest
     const newInventory = []
     const kept = new Set()
-    
+
     for (const item of inventory) {
       if (charCounts[item.charId] > 1 && !kept.has(item.charId)) {
         // Keep the first one
@@ -3073,15 +3241,15 @@ export async function convertAllDuplicates(studentId) {
         newInventory.push(item)
       }
     }
-    
+
     const currentStardust = student.stardust || 0
     const newBalance = currentStardust + totalStardust
-    
+
     transaction.update(studentRef, {
       inventory: newInventory,
       stardust: newBalance
     })
-    
+
     return { converted, stardustEarned: totalStardust, newBalance }
   })
 }
@@ -3093,19 +3261,19 @@ export async function convertAllDuplicates(studentId) {
  */
 export function getDuplicateCount(inventory) {
   if (!inventory || inventory.length === 0) return 0
-  
+
   const charCounts = {}
   inventory.forEach(item => {
     charCounts[item.charId] = (charCounts[item.charId] || 0) + 1
   })
-  
+
   let duplicates = 0
   Object.values(charCounts).forEach(count => {
     if (count > 1) {
       duplicates += count - 1
     }
   })
-  
+
   return duplicates
 }
 
@@ -3133,37 +3301,37 @@ export async function redeemReward(studentId, rewardId) {
   return await runTransaction(db, async (transaction) => {
     const studentRef = doc(db, STUDENTS_COLLECTION, studentId)
     const rewardRef = doc(db, REWARDS_COLLECTION, rewardId)
-    
+
     const [studentSnap, rewardSnap] = await Promise.all([
       transaction.get(studentRef),
       transaction.get(rewardRef)
     ])
-    
+
     if (!studentSnap.exists()) {
       throw new Error('Student not found')
     }
-    
+
     if (!rewardSnap.exists()) {
       throw new Error('Reward not found')
     }
-    
+
     const student = studentSnap.data()
     const reward = rewardSnap.data()
-    
+
     const currentPoints = student.points || 0
-    
+
     if (currentPoints < reward.cost) {
       throw new Error('Not enough points')
     }
-    
+
     // Check stock
     if (reward.stock !== -1 && reward.stock <= 0) {
       throw new Error('Reward out of stock')
     }
-    
+
     // Generate redemption code
     const redemptionCode = `RDM-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`
-    
+
     // Create redemption record
     const redemptionData = {
       studentId,
@@ -3176,20 +3344,20 @@ export async function redeemReward(studentId, rewardId) {
       redeemedAt: new Date().toISOString(),
       verifiedAt: null
     }
-    
+
     const redemptionRef = doc(collection(db, REDEMPTIONS_COLLECTION))
     transaction.set(redemptionRef, redemptionData)
-    
+
     // Deduct points
     transaction.update(studentRef, {
       points: currentPoints - reward.cost
     })
-    
+
     // Update stock if limited
     if (reward.stock !== -1) {
       transaction.update(rewardRef, { stock: reward.stock - 1 })
     }
-    
+
     return { success: true, redemptionCode, reward }
   })
 }
@@ -3220,13 +3388,13 @@ export async function verifyRedemption(redemptionCode) {
     where('redemptionCode', '==', redemptionCode)
   )
   const snapshot = await getDocs(q)
-  
+
   if (snapshot.empty) {
     return null
   }
-  
+
   const redemption = { id: snapshot.docs[0].id, ...snapshot.docs[0].data() }
-  
+
   // Mark as verified
   if (redemption.status === 'pending') {
     await updateDoc(doc(db, REDEMPTIONS_COLLECTION, redemption.id), {
@@ -3234,7 +3402,7 @@ export async function verifyRedemption(redemptionCode) {
       verifiedAt: new Date().toISOString()
     })
   }
-  
+
   return {
     valid: true,
     student: {
@@ -3262,35 +3430,35 @@ export async function verifyRedemption(redemptionCode) {
 export async function canPlayDailyGame(studentId, gameType) {
   const ref = doc(db, STUDENTS_COLLECTION, studentId)
   const snap = await getDoc(ref)
-  
+
   if (!snap.exists()) {
     return { canPlay: true, lastPlayed: null, nextAvailable: null }
   }
-  
+
   const data = snap.data()
   const dailyGames = data.dailyGames || {}
   const gameData = dailyGames[gameType]
-  
+
   if (!gameData || !gameData.lastPlayed) {
     return { canPlay: true, lastPlayed: null, nextAvailable: null }
   }
-  
+
   const today = new Date().toISOString().split('T')[0]
   const lastPlayedDate = gameData.lastPlayed.split('T')[0]
-  
+
   if (lastPlayedDate === today) {
     // Already played today
     const tomorrow = new Date()
     tomorrow.setDate(tomorrow.getDate() + 1)
     tomorrow.setHours(0, 0, 0, 0)
-    
+
     return {
       canPlay: false,
       lastPlayed: gameData.lastPlayed,
       nextAvailable: tomorrow.toISOString()
     }
   }
-  
+
   return { canPlay: true, lastPlayed: gameData.lastPlayed, nextAvailable: null }
 }
 
@@ -3303,33 +3471,33 @@ export async function canPlayDailyGame(studentId, gameType) {
  */
 export async function recordGamePlay(studentId, gameType, reward) {
   const ref = doc(db, STUDENTS_COLLECTION, studentId)
-  
+
   return await runTransaction(db, async (transaction) => {
     const snap = await transaction.get(ref)
     if (!snap.exists()) throw new Error('Student not found')
-    
+
     const data = snap.data()
     const now = new Date().toISOString()
     const today = now.split('T')[0]
-    
+
     // Check if already played today
     const dailyGames = data.dailyGames || {}
     const gameData = dailyGames[gameType]
-    
+
     if (gameData && gameData.lastPlayed) {
       const lastPlayedDate = gameData.lastPlayed.split('T')[0]
       if (lastPlayedDate === today) {
         throw new Error('Already played this game today')
       }
     }
-    
+
     const updates = {
       [`dailyGames.${gameType}`]: {
         lastPlayed: now,
         lastReward: reward
       }
     }
-    
+
     // Award reward
     if (reward.type === 'points') {
       updates.points = (data.points || 0) + reward.value
@@ -3337,9 +3505,9 @@ export async function recordGamePlay(studentId, gameType, reward) {
     } else if (reward.type === 'stardust') {
       updates.stardust = (data.stardust || 0) + reward.value
     }
-    
+
     transaction.update(ref, updates)
-    
+
     return { success: true, reward }
   })
 }
@@ -3352,7 +3520,7 @@ export async function recordGamePlay(studentId, gameType, reward) {
 export async function getDailyGameStatus(studentId) {
   const ref = doc(db, STUDENTS_COLLECTION, studentId)
   const snap = await getDoc(ref)
-  
+
   if (!snap.exists()) {
     return {
       spinWheel: { played: false, reward: null },
@@ -3360,17 +3528,17 @@ export async function getDailyGameStatus(studentId) {
       scratchCard: { played: false, reward: null }
     }
   }
-  
+
   const data = snap.data()
   const dailyGames = data.dailyGames || {}
   const today = new Date().toISOString().split('T')[0]
-  
+
   const gameTypes = ['spinWheel', 'quiz', 'scratchCard']
   const status = {}
-  
+
   for (const gameType of gameTypes) {
     const gameData = dailyGames[gameType]
-    
+
     if (!gameData || !gameData.lastPlayed) {
       status[gameType] = { played: false, reward: null }
     } else {
@@ -3381,7 +3549,7 @@ export async function getDailyGameStatus(studentId) {
       }
     }
   }
-  
+
   return status
 }
 
@@ -3393,7 +3561,7 @@ export async function getDailyGameStatus(studentId) {
  */
 export async function getQuizQuestions(category = null, count = 5) {
   let q
-  
+
   if (category) {
     q = query(
       collection(db, QUIZ_QUESTIONS_COLLECTION),
@@ -3402,10 +3570,10 @@ export async function getQuizQuestions(category = null, count = 5) {
   } else {
     q = query(collection(db, QUIZ_QUESTIONS_COLLECTION))
   }
-  
+
   const snapshot = await getDocs(q)
   const allQuestions = snapshot.docs.map(d => ({ id: d.id, ...d.data() }))
-  
+
   // Shuffle and return random questions
   const shuffled = allQuestions.sort(() => Math.random() - 0.5)
   return shuffled.slice(0, count)
@@ -3442,11 +3610,13 @@ export async function addQuizQuestion(data) {
  * @param {Array<{ question: string, options: string[], correctIndex: number, category?: string }>} list
  */
 export async function addQuizQuestionsBulk(list) {
+  const batch = writeBatch(db)
   const added = []
   for (const item of list) {
     if (!item.question || !Array.isArray(item.options) || item.options.length < 2) continue
     const correctIndex = Math.max(0, Math.min(Number(item.correctIndex) || 0, item.options.length - 1))
-    const docRef = await addDoc(collection(db, QUIZ_QUESTIONS_COLLECTION), {
+    const docRef = doc(collection(db, QUIZ_QUESTIONS_COLLECTION))
+    batch.set(docRef, {
       question: String(item.question).trim(),
       options: item.options.map((o) => String(o).trim()).filter(Boolean),
       correctIndex,
@@ -3454,6 +3624,7 @@ export async function addQuizQuestionsBulk(list) {
     })
     added.push(docRef.id)
   }
+  if (added.length > 0) await batch.commit()
   return added
 }
 
@@ -3554,4 +3725,96 @@ export async function addTeacher(teacherId, name = '') {
  */
 export async function deleteTeacher(teacherId) {
   await deleteDoc(doc(db, TEACHERS_COLLECTION, teacherId))
+}
+
+// ─────────────────────────────────────────────────────────────
+// Rare Cards (การ์ดแรร์พิเศษ 6★ — ครูเท่านั้นที่สร้าง/มอบได้)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * เพิ่มการ์ดแรร์ใหม่
+ * @param {object} data - { name, description, imageUrl, ability_name, ability_description, createdBy }
+ * @returns {Promise<string>} document ID
+ */
+export async function addRareCard(data) {
+  const now = new Date().toISOString()
+  const payload = {
+    name: data.name || '',
+    description: data.description || '',
+    imageUrl: data.imageUrl || '',
+    ability_name: data.ability_name || '',
+    ability_description: data.ability_description || '',
+    rarity: 6,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: data.createdBy || '',
+  }
+  const ref = await addDoc(collection(db, RARE_CARDS_COLLECTION), payload)
+  return ref.id
+}
+
+/**
+ * ดึงการ์ดแรร์ทั้งหมด
+ * @returns {Promise<Array<object>>}
+ */
+export async function getAllRareCards() {
+  const q = query(collection(db, RARE_CARDS_COLLECTION), orderBy('createdAt', 'desc'))
+  const snapshot = await getDocs(q)
+  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
+/**
+ * ดึงการ์ดแรร์ตาม ID
+ * @param {string} rareCardId
+ * @returns {Promise<object|null>}
+ */
+export async function getRareCardById(rareCardId) {
+  const ref = doc(db, RARE_CARDS_COLLECTION, rareCardId)
+  const snap = await getDoc(ref)
+  if (!snap.exists()) return null
+  return { id: snap.id, ...snap.data() }
+}
+
+/**
+ * แก้ไขการ์ดแรร์
+ * @param {string} rareCardId
+ * @param {object} data
+ */
+export async function updateRareCard(rareCardId, data) {
+  const ref = doc(db, RARE_CARDS_COLLECTION, rareCardId)
+  await updateDoc(ref, { ...data, updatedAt: new Date().toISOString() })
+}
+
+/**
+ * ลบการ์ดแรร์
+ * @param {string} rareCardId
+ */
+export async function deleteRareCard(rareCardId) {
+  await deleteDoc(doc(db, RARE_CARDS_COLLECTION, rareCardId))
+}
+
+/**
+ * ครูมอบการ์ดแรร์ให้นักเรียน — เพิ่มเข้า inventory ด้วย rarity 6 + isRare flag
+ * @param {string} studentDocId
+ * @param {object} rareCard - { id, name, ability_name, ability_description, imageUrl }
+ * @param {string} [givenBy] - Teacher ID
+ * @returns {Promise<void>}
+ */
+export async function giveRareCardToStudent(studentDocId, rareCard, givenBy = '') {
+  const ref = doc(db, STUDENTS_COLLECTION, studentDocId)
+  const snap = await getDoc(ref)
+  if (!snap.exists()) throw new Error('ไม่พบนักเรียน')
+  const data = snap.data()
+  const currentInventory = data.inventory ?? []
+  const obtainedAt = new Date().toISOString()
+  const entry = {
+    charId: rareCard.id,
+    theme: 'rare',
+    rarity: 6,
+    isRare: true,
+    obtainedAt,
+    isUsed: false,
+    givenBy: givenBy || '',
+  }
+  await updateDoc(ref, { inventory: [...currentInventory, entry] })
 }

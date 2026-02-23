@@ -1,10 +1,10 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import Navbar from '../components/layout/Navbar'
 import CyberpunkLayout from '../components/layout/CyberpunkLayout'
 import { CyberCard, CyberButton } from '../components/ui/CyberComponents'
 import { useAuth } from '../contexts/AuthContext'
-import { getStudentProfile, getCharacterById, createCardRedemption } from '../firebase/services'
-import { Gift, Clock, Heart, Loader2, X } from 'lucide-react'
+import { getStudentProfile, getCharacterById, createCardRedemption, createRequest } from '../firebase/services'
+import { Loader2, X } from 'lucide-react'
 
 const RARITY_LABELS = { 3: 'R', 4: 'SR', 5: 'SSR' }
 const RARITY_COLORS = { 3: 'text-blue-400', 4: 'text-purple-400', 5: 'text-amber-400' }
@@ -71,6 +71,11 @@ export default function UseCardPage() {
         type,
         note
       )
+      // 5★ Use Card → ส่งเข้า requests ให้ครูอนุมัติใน Admin
+      if (modal.rarity === 5) {
+        const effect = TYPE_LABELS[type] || 'ช่วยชีวิต (ขอยกเว้น/คำใบ้)'
+        await createRequest(user.id, profile?.name || user.name || user.studentId, modal.name, effect)
+      }
       setModal(null)
       setNote('')
       setCards((prev) => {

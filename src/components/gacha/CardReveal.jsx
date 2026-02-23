@@ -52,9 +52,9 @@ export default function CardReveal({
   const { char } = result
   const rarity = result.rarity || char.rarity || 1
 
-  // ตัวหายาก (5★) = กรอบแดง + เอฟเฟกต์แดง
+  // 5★ = ทอง (Gold), 4★ = ม่วง, 3★ = น้ำเงิน
   const rarityColors = {
-    5: { text: 'text-red-400', border: 'border-red-500', drop: 'drop-shadow-[0_0_15px_rgba(239,68,68,0.9)]', glow: 'shadow-[0_0_30px_rgba(239,68,68,0.6)]' },
+    5: { text: 'text-amber-400', border: 'border-amber-500', drop: 'drop-shadow-[0_0_15px_rgba(251,191,36,0.9)]', glow: 'shadow-[0_0_30px_rgba(251,191,36,0.6)]' },
     4: { text: 'text-neon-purple', border: 'border-neon-purple', drop: 'drop-shadow-[0_0_10px_rgba(192,132,252,0.8)]', glow: '' },
     3: { text: 'text-neon-blue', border: 'border-neon-blue', drop: 'drop-shadow-[0_0_10px_rgba(0,243,255,0.8)]', glow: '' },
     1: { text: 'text-white', border: 'border-white', drop: 'drop-shadow-[0_0_5px_rgba(255,255,255,0.5)]', glow: '' }
@@ -62,7 +62,7 @@ export default function CardReveal({
   const color = rarityColors[rarity] || rarityColors[1]
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-md p-4" onClick={() => phase === 'show' && onClose && onClose()}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-md p-4" data-cyber-mode={cyberMode} onClick={() => phase === 'show' && onClose && onClose()}>
       <div className="relative w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
         {/* Skip Button */}
         {allowSkip && showSkip && phase === 'animate' && (

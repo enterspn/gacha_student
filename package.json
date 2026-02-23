@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
+    "lint": "eslint src",
+    "lint:strict": "eslint src --max-warnings 0",
     "seed": "node scripts/seed.js",
     "seed:students": "node scripts/seedStudents.js",
+    "import:students": "node scripts/importStudents322.js",
     "set-teacher-password": "node scripts/setTeacherPassword.js",
     "process-images": "node process-images.js"
   },

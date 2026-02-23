@@ -26,8 +26,53 @@ dist/
 *.log
 npm-debug.log*
 
-# Editor / IDE / Agent
+# Editor / IDE / Agent tools (ไม่ต้องขึ้น GitHub)
 .vscode/
 .idea/
 .agent/
+.agents/
+.adal/
+.augment/
 .claude/
+.cline/
+.codebuddy/
+.commandcode/
+.continue/
+.crush/
+.cursor/
+.factory/
+.goose/
+.iflow/
+.junie/
+.kilocode/
+.kiro/
+.kode/
+.mcpjam/
+.mux/
+.neovate/
+.openhands/
+.pi/
+.pochi/
+.qoder/
+.qwen/
+.roo/
+.trae/
+.vibe/
+.windsurf/
+.zencoder/
+
+# AI assistant project management
+_bmad/
+_bmad-output/
+
+# Skills tool
+skills/
+skills-lock.json
+
+# รูปภาพดิบ (ขนาดใหญ่ / ข้อมูลส่วนตัว)
+raw_images/
+
+# ไฟล์ misc
+copy-paste-sortOrder.txt
+*.bat
+สร้าง\ Index\ ด้วยมือ.txt

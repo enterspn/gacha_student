@@ -8,6 +8,8 @@ export default function AlbumGrid({
   progress,
   onCharacterClick,
   onWishlistToggle,
+  onUseCard,
+  studentDocId,
   className = ''
 }) {
   const [hoveredId, setHoveredId] = useState(null)
@@ -152,7 +154,7 @@ export default function AlbumGrid({
           </motion.button>
         )}
 
-        {/* Name Plate */}
+        {/* Name Plate + Ability */}
         <div className="absolute bottom-0 left-0 right-0 p-3 bg-gradient-to-t from-cyber-black to-transparent">
           <h3 className={`
             font-display font-bold truncate uppercase tracking-wide
@@ -169,6 +171,30 @@ export default function AlbumGrid({
               </span>
             )}
           </div>
+          {(character.ability_name || character.ability_description) && (
+            <div className="mt-1">
+              <p className="text-[10px] font-semibold text-amber-300/95 truncate" title={character.ability_description}>
+                {character.ability_name}
+              </p>
+              <p className="text-[9px] text-white/60 truncate" title={character.ability_description}>
+                {character.ability_description}
+              </p>
+            </div>
+          )}
+          {!(character.ability_name || character.ability_description) && (character.specialEffect || character.rarity >= 4) && (
+            <p className="text-[10px] text-amber-300/90 mt-0.5 truncate">
+              {character.specialEffect || (character.rarity === 5 ? 'ช่วยชีวิต' : character.rarity === 4 ? 'เลื่อนส่งงาน 1 วัน' : '')}
+            </p>
+          )}
+          {studentDocId && character.isCollected && (character.unusedCount ?? 0) > 0 && onUseCard && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onUseCard(character); }}
+              className="mt-1.5 w-full py-1 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-bold uppercase tracking-wider hover:bg-amber-500/30 transition-colors"
+            >
+              ใช้การ์ด
+            </button>
+          )}
         </div>
 
         {/* Hover Glow Effect */}

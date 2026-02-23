@@ -22,7 +22,7 @@ export default function GachaThreeEffect({ rarity = 3, active = true }) {
     containerRef.current.innerHTML = ''
     containerRef.current.appendChild(renderer.domElement)
 
-    const color = rarity === 5 ? 0xff3333 : rarity === 4 ? 0xaa44ff : 0x00ccff
+    const color = rarity === 5 ? 0xffd700 : rarity === 4 ? 0xaa44ff : 0x00ccff
     const particles = []
     const geometry = new THREE.BufferGeometry()
     const count = 120

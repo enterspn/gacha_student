@@ -3,7 +3,7 @@ import React from 'react';
 /* Solo Leveling style: circuit/tech background */
 const CircuitBg = () => (
   <div className="fixed inset-0 pointer-events-none overflow-hidden">
-    <svg className="absolute inset-0 w-full h-full opacity-[0.06]" xmlns="http://www.w3.org/2000/svg">
+    <svg className="absolute inset-0 w-full h-full opacity-[0.06]" viewBox="0 0 100 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <pattern id="circuit-grid" width="48" height="48" patternUnits="userSpaceOnUse">
           <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#38bdf8" strokeWidth="0.4" />
@@ -14,9 +14,9 @@ const CircuitBg = () => (
           <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
         </linearGradient>
       </defs>
-      <rect width="100%" height="100%" fill="url(#circuit-grid)" />
-      <path d="M0,180 Q400,80 900,180 T2000,180" fill="none" stroke="url(#line-glow)" strokeWidth="1.2" />
-      <path d="M0,58% Q40%,48% 50%,58% T100%,58%" fill="none" stroke="url(#line-glow)" strokeWidth="0.8" />
+      <rect width="100" height="100" fill="url(#circuit-grid)" />
+      <path d="M0,18 Q20,8 45,18 T100,18" fill="none" stroke="url(#line-glow)" strokeWidth="1.2" />
+      <path d="M0,58 Q40,48 50,58 T100,58" fill="none" stroke="url(#line-glow)" strokeWidth="0.8" />
     </svg>
     <div className="absolute inset-0 bg-gradient-to-b from-[#030712] via-[#071018] to-[#030712]" />
     <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-[#38bdf8] rounded-full blur-[120px] opacity-[0.08]" />

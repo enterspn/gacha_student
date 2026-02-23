@@ -1,13 +1,16 @@
 import { useState, useEffect } from 'react'
-import { motion } from 'framer-motion'
+import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate, Link } from 'react-router-dom'
 import Navbar from '../components/layout/Navbar'
 import CyberpunkLayout from '../components/layout/CyberpunkLayout'
 import BannerCard from '../components/banner/BannerCard'
 import { CyberCard, CyberButton } from '../components/ui/CyberComponents'
+import SoloLevelingModal from '../components/ui/SoloLevelingModal'
 import { getActiveBanners, getDailyGameStatus, getLatestActiveAnnouncement } from '../firebase/services'
 import { useAuth } from '../contexts/AuthContext'
 import { Gamepad2, Brain, Sparkles, Megaphone, X } from 'lucide-react'
+
+const WELCOME_STORAGE_KEY = 'gacha_solo_welcome_shown'
 
 export default function HomePage() {
   const { user } = useAuth()
@@ -18,6 +21,18 @@ export default function HomePage() {
   const [gameStatus, setGameStatus] = useState({})
   const [announcement, setAnnouncement] = useState(null)
   const [announcementDismissed, setAnnouncementDismissed] = useState(false)
+  const [showWelcomePopup, setShowWelcomePopup] = useState(false)
+
+  useEffect(() => {
+    if (!user?.id) return
+    const alreadyShown = localStorage.getItem(WELCOME_STORAGE_KEY)
+    if (!alreadyShown) setShowWelcomePopup(true)
+  }, [user?.id])
+
+  const closeWelcome = () => {
+    setShowWelcomePopup(false)
+    localStorage.setItem(WELCOME_STORAGE_KEY, '1')
+  }
 
   useEffect(() => {
     setLoading(true)
@@ -42,6 +57,37 @@ export default function HomePage() {
 
   return (
     <CyberpunkLayout>
+      <AnimatePresence>
+        {showWelcomePopup && (
+          <SoloLevelingModal
+            isOpen={true}
+            onClose={closeWelcome}
+            title="SYSTEM NOTIFICATION"
+            footer={
+              <button
+                type="button"
+                onClick={closeWelcome}
+                className="solo-panel-border px-8 py-3 font-bold text-slate-900 bg-gradient-to-r from-[#38bdf8] to-[#7dd3fc] rounded-lg hover:opacity-95 transition-opacity shadow-[0_0_20px_rgba(56,189,248,0.5)]"
+              >
+                เริ่มต้น
+              </button>
+            }
+          >
+            <p className="mb-4">
+              ยินดีต้อนรับสู่ <span className="solo-highlight">Classroom Legends</span>.
+            </p>
+            <p className="mb-4">
+              คุณได้รับสถานะ <span className="solo-highlight">Player</span> แล้ว — พร้อมเข้าสู่ระบบกาชาและสะสมตัวละครในห้องเรียนของคุณ.
+            </p>
+            <p className="text-white/70 text-sm mb-2">
+              ใช้แต้มดาวเพื่อสุ่มการ์ดจากตู้กาชา • ทำเควสต์และมินิเกมเพื่อรับรางวัล • แลกและสะสมการ์ดในอัลบั้ม.
+            </p>
+            <p className="solo-highlight text-sm font-bold mt-4">
+              กด &quot;เริ่มต้น&quot; เพื่อเข้าสู่หน้าหลัก
+            </p>
+          </SoloLevelingModal>
+        )}
+      </AnimatePresence>
       <Navbar />
       <main className="pt-16 md:pt-24 pb-24 md:pb-12 px-3 sm:px-4 max-w-6xl mx-auto w-full flex-1">
         {announcement && !announcementDismissed && (
